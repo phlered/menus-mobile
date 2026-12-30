@@ -17,6 +17,7 @@
     payload: null,
     jours: [],
     index: 0,
+    onglet: "menus",
   };
 
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
@@ -338,7 +339,7 @@
         if (document.getElementById("souvenir")?.checked) {
           memoriserCle(cleBits, enveloppe.kdf.salt, enveloppe.kdf.iterations);
         }
-        afficherMenu(payload);
+        afficherApplication(payload);
       } catch (erreur) {
         zoneErreur.textContent = "Phrase secrète incorrecte.";
         zoneErreur.hidden = false;
@@ -499,7 +500,38 @@
     zone.addEventListener("touchcancel", () => terminer(true), { passive: true });
   }
 
-  function afficherMenu(payload) {
+  function lireOnglet() {
+    return lireStockage("menusMobile.onglet") === "courses" ? "courses" : "menus";
+  }
+
+  function memoriserOnglet(onglet) {
+    ecrireStockage("menusMobile.onglet", onglet);
+  }
+
+  function dateLongue(iso) {
+    const d = elementsDate(iso);
+    return `${d.jour} ${d.mois} ${d.annee}`;
+  }
+
+  function cleEtatListe(listeId) {
+    return `menusMobile.courses.${listeId}`;
+  }
+
+  function lireEtatListe(listeId) {
+    try {
+      const brut = lireStockage(cleEtatListe(listeId));
+      const valeur = brut ? JSON.parse(brut) : {};
+      return valeur && typeof valeur === "object" ? valeur : {};
+    } catch (erreur) {
+      return {};
+    }
+  }
+
+  function ecrireEtatListe(listeId, coches) {
+    ecrireStockage(cleEtatListe(listeId), JSON.stringify(coches));
+  }
+
+  function afficherApplication(payload) {
     etat.payload = payload;
     const aujourdHui = aujourdHuiIso();
     const limite = ajouterJours(aujourdHui, -JOURS_HISTORIQUE);
@@ -521,12 +553,57 @@
     jours.sort();
     etat.jours = jours;
     etat.index = Math.max(0, jours.indexOf(aujourdHui));
+    etat.onglet = lireOnglet();
 
     app.innerHTML = `
       <div class="topbar">
         ${htmlMarque()}
         <button type="button" class="lien-discret" id="btn-verrouiller">Oublier cet appareil</button>
       </div>
+      <div id="vue" class="vue"></div>
+      <nav class="onglets" aria-label="Navigation principale">
+        <button type="button" class="onglet" data-onglet="menus">Menus</button>
+        <button type="button" class="onglet" data-onglet="courses">Courses</button>
+      </nav>`;
+
+    document.getElementById("btn-verrouiller").addEventListener("click", () => {
+      oublierCle();
+      afficherVerrou();
+    });
+    app.querySelectorAll(".onglet").forEach((bouton) => {
+      bouton.addEventListener("click", () => changerOnglet(bouton.getAttribute("data-onglet")));
+    });
+    afficherOnglet();
+  }
+
+  function changerOnglet(onglet) {
+    if (onglet !== "menus" && onglet !== "courses") return;
+    if (etat.onglet === onglet) return;
+    etat.onglet = onglet;
+    memoriserOnglet(onglet);
+    afficherOnglet();
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  function majOnglets() {
+    app.querySelectorAll(".onglet").forEach((bouton) => {
+      const actif = bouton.getAttribute("data-onglet") === etat.onglet;
+      bouton.classList.toggle("actif", actif);
+      if (actif) bouton.setAttribute("aria-current", "page");
+      else bouton.removeAttribute("aria-current");
+    });
+  }
+
+  function afficherOnglet() {
+    majOnglets();
+    if (etat.onglet === "courses") afficherOngletCourses();
+    else afficherOngletMenus();
+  }
+
+  function afficherOngletMenus() {
+    const vue = document.getElementById("vue");
+    if (!vue) return;
+    vue.innerHTML = `
       <div class="jour-nav">
         <button type="button" class="fleche" id="jour-prec" aria-label="Jour précédent">‹</button>
         <div class="jour-titre" id="jour-titre" aria-live="polite"></div>
@@ -548,10 +625,6 @@
         rendreJour(direction);
       }
     });
-    document.getElementById("btn-verrouiller").addEventListener("click", () => {
-      oublierCle();
-      afficherVerrou();
-    });
     document.getElementById("swipe-zone").addEventListener("click", (evenement) => {
       const cible = evenement.target instanceof Element ? evenement.target.closest("[data-recette]") : null;
       if (!cible) return;
@@ -560,6 +633,106 @@
 
     installerSwipe();
     rendreJour();
+  }
+
+  function afficherOngletCourses() {
+    const vue = document.getElementById("vue");
+    if (!vue) return;
+    const liste = etat.payload?.liste_courses;
+    if (!liste || !Array.isArray(liste.rayons) || !liste.debut || !liste.fin) {
+      vue.innerHTML = `
+        <section class="courses">
+          <div class="courses-vide">
+            <h1>Aucune liste de courses</h1>
+            <p>Génère une liste dans Menus sur le Mac, puis ferme l’application (ou utilise « Publier maintenant ») pour la retrouver ici.</p>
+          </div>
+        </section>`;
+      return;
+    }
+
+    const listeId = String(liste.id || `courses_${liste.debut}_${liste.fin}`);
+    const coches = lireEtatListe(listeId);
+    const rayons = (liste.rayons || []).filter(
+      (rayon) => rayon && Array.isArray(rayon.articles) && rayon.articles.length,
+    );
+    const total = rayons.reduce((nombre, rayon) => nombre + rayon.articles.length, 0);
+
+    const rayonsHtml = rayons
+      .map((rayon, indexRayon) => {
+        const articles = rayon.articles
+          .map((article, indexArticle) => {
+            const articleId = String(article.id || `${rayon.id || indexRayon}:${indexArticle}`);
+            const coche = Boolean(coches[articleId]);
+            const recettes = Array.isArray(article.recettes_courtes)
+              ? article.recettes_courtes.join(", ")
+              : "";
+            const optionnel = article.optionnel
+              ? ' <span class="article-optionnel">(facultatif)</span>'
+              : "";
+            return `
+              <label class="article${coche ? " coche" : ""}">
+                <input type="checkbox" data-article="${echapperHtml(articleId)}" ${coche ? "checked" : ""}>
+                <span class="article-corps">
+                  <span class="article-nom">${echapperHtml(article.nom)}${optionnel}</span>
+                  ${recettes ? `<span class="article-recettes">(${echapperHtml(recettes)})</span>` : ""}
+                </span>
+                <span class="article-qte">${echapperHtml(article.texte_quantite)}</span>
+              </label>`;
+          })
+          .join("");
+        return `<section class="courses-rayon"><h2>${echapperHtml(rayon.libelle)}</h2><div class="articles">${articles}</div></section>`;
+      })
+      .join("");
+
+    vue.innerHTML = `
+      <section class="courses">
+        <header class="courses-entete">
+          <span class="courses-surtitre">Liste de courses</span>
+          <h1>Du ${echapperHtml(dateLongue(liste.debut))}<br>au ${echapperHtml(dateLongue(liste.fin))}</h1>
+          <div class="courses-progression">
+            <span id="courses-compteur"></span>
+            <button type="button" class="lien-discret" id="courses-reinitialiser">Tout décocher</button>
+          </div>
+          <div class="barre-progression" aria-hidden="true"><span id="courses-barre"></span></div>
+        </header>
+        ${rayonsHtml || '<p class="courses-vide-texte">Cette liste ne contient aucun article.</p>'}
+      </section>`;
+
+    const majProgression = () => {
+      const cases = Array.from(vue.querySelectorAll("input[data-article]"));
+      const nb = cases.filter((c) => c.checked).length;
+      const compteur = document.getElementById("courses-compteur");
+      const barre = document.getElementById("courses-barre");
+      const boutonReset = document.getElementById("courses-reinitialiser");
+      if (compteur) compteur.textContent = `${nb} / ${total} acheté${nb === 1 ? "" : "s"}`;
+      if (barre) barre.style.width = `${total ? Math.round((nb / total) * 100) : 0}%`;
+      if (boutonReset) boutonReset.disabled = nb === 0;
+    };
+
+    vue.addEventListener("change", (evenement) => {
+      const input = evenement.target instanceof HTMLInputElement ? evenement.target : null;
+      if (!input || !input.matches("input[data-article]")) return;
+      const articleId = input.getAttribute("data-article");
+      if (input.checked) coches[articleId] = true;
+      else delete coches[articleId];
+      ecrireEtatListe(listeId, coches);
+      input.closest(".article")?.classList.toggle("coche", input.checked);
+      majProgression();
+    });
+
+    document.getElementById("courses-reinitialiser")?.addEventListener("click", () => {
+      if (!Object.keys(coches).length) return;
+      if (!window.confirm("Tout décocher la liste de courses ?")) return;
+      Object.keys(coches).forEach((cle) => delete coches[cle]);
+      ecrireEtatListe(listeId, coches);
+      vue.querySelectorAll("input[data-article]").forEach((input) => {
+        input.checked = false;
+        input.closest(".article")?.classList.remove("coche");
+      });
+      majProgression();
+    });
+
+    majProgression();
   }
 
   function ouvrirRecette(recetteId) {
@@ -644,13 +817,19 @@
     ) {
       try {
         const payload = await dechiffrer(enveloppe, base64EnOctets(memorisee.cle));
-        afficherMenu(payload);
+        afficherApplication(payload);
         return;
       } catch (erreur) {
         oublierCle();
       }
     }
     afficherVerrou();
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => {
+      /* mode hors ligne indisponible */
+    });
   }
 
   demarrer();
