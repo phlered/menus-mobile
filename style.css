@@ -482,14 +482,6 @@ button.plat:active {
   padding: 34px 12px;
 }
 
-.swipe-aide {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 11.5px;
-  text-align: center;
-  letter-spacing: 0.01em;
-}
-
 .points {
   display: flex;
   align-items: center;
@@ -718,12 +710,12 @@ button.plat:active {
 
 .onglets {
   position: sticky;
-  bottom: calc(8px + env(safe-area-inset-bottom));
+  top: calc(8px + env(safe-area-inset-top));
   z-index: 20;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  margin-top: 14px;
+  margin: 0 0 14px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 18px;

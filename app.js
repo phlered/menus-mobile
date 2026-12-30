@@ -556,20 +556,12 @@
     etat.onglet = lireOnglet();
 
     app.innerHTML = `
-      <div class="topbar">
-        ${htmlMarque()}
-        <button type="button" class="lien-discret" id="btn-verrouiller">Oublier cet appareil</button>
-      </div>
-      <div id="vue" class="vue"></div>
       <nav class="onglets" aria-label="Navigation principale">
         <button type="button" class="onglet" data-onglet="menus">Menus</button>
         <button type="button" class="onglet" data-onglet="courses">Courses</button>
-      </nav>`;
+      </nav>
+      <div id="vue" class="vue"></div>`;
 
-    document.getElementById("btn-verrouiller").addEventListener("click", () => {
-      oublierCle();
-      afficherVerrou();
-    });
     app.querySelectorAll(".onglet").forEach((bouton) => {
       bouton.addEventListener("click", () => changerOnglet(bouton.getAttribute("data-onglet")));
     });
@@ -610,8 +602,7 @@
         <button type="button" class="fleche" id="jour-suiv" aria-label="Jour suivant">›</button>
       </div>
       <div class="swipe-zone" id="swipe-zone"></div>
-      <div class="points" id="points"></div>
-      <p class="swipe-aide">Glisse horizontalement pour changer de jour</p>`;
+      <div class="points" id="points"></div>`;
 
     document.getElementById("jour-prec").addEventListener("click", () => changerJour(-1));
     document.getElementById("jour-suiv").addEventListener("click", () => changerJour(1));
