@@ -5,7 +5,46 @@
   const CLE_STOCKAGE = "menusMobile.cle";
   const SEL_STOCKAGE = "menusMobile.sel";
   const ITER_STOCKAGE = "menusMobile.iterations";
+  const PREF_AFFICHER_COCHES = "menusMobile.courses.afficherCoches";
   const JOURS_HISTORIQUE = 10;
+  const PORTIONS_MIN = 1;
+  const PORTIONS_MAX = 50;
+  const UNITES_PLURIEL = Object.freeze({
+    tranche: "tranches",
+    gousse: "gousses",
+    pincée: "pincées",
+    sachet: "sachets",
+    paquet: "paquets",
+    boîte: "boîtes",
+    bocal: "bocaux",
+    pot: "pots",
+    tasse: "tasses",
+    verre: "verres",
+    branche: "branches",
+    brin: "brins",
+    bouquet: "bouquets",
+    botte: "bottes",
+    tête: "têtes",
+    rouleau: "rouleaux",
+    tube: "tubes",
+    part: "parts",
+    filet: "filets",
+    feuille: "feuilles",
+    tige: "tiges",
+    bâton: "bâtons",
+    graine: "graines",
+    poignée: "poignées",
+    noix: "noix",
+    morceau: "morceaux",
+    rondelle: "rondelles",
+    conserve: "conserves",
+    goutte: "gouttes",
+    dose: "doses",
+    mesure: "mesures",
+  });
+  const ELISION = new Set("aeiouyàâäéèêëîïôöùûüœæ");
+  let sentinelleEcran = null;
+  let demandeEcran = null;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -263,6 +302,147 @@
     return blocs.join("\n");
   }
 
+  function normaliserComparaison(texte) {
+    return String(texte ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function formaterNombre(valeur) {
+    if (!Number.isFinite(valeur)) return "";
+    if (Math.abs(valeur - Math.round(valeur)) < 1e-9) return String(Math.round(valeur));
+    const decimales = Math.abs(valeur) >= 0.1 ? 2 : 3;
+    return valeur
+      .toFixed(decimales)
+      .replace(/0+$/, "")
+      .replace(/\.$/, "")
+      .replace(".", ",");
+  }
+
+  function formaterUnite(unite, quantite) {
+    if (!unite) return "";
+    if (quantite !== null && Math.abs(quantite) > 1.0001) {
+      return UNITES_PLURIEL[unite] || unite;
+    }
+    return unite;
+  }
+
+  function eliderNom(nom) {
+    const n = normaliserComparaison(nom);
+    if (!n) return "de ";
+    if (n.startsWith("haricot")) return "de ";
+    if (n.startsWith("huile") || n.startsWith("herbe") || n.startsWith("huitre")) return "d'";
+    if (ELISION.has(n[0])) return "d'";
+    return "de ";
+  }
+
+  function formaterIngredient(ingredient, portions, portionsBase) {
+    const nom = String(ingredient?.name ?? "").trim();
+    const quantiteBase = ingredient?.quantity;
+    let quantite = null;
+    if (quantiteBase !== null && quantiteBase !== undefined && quantiteBase !== "") {
+      const nombre = Number(quantiteBase);
+      if (Number.isFinite(nombre)) {
+        quantite = portionsBase > 0 ? (nombre * portions) / portionsBase : nombre;
+      }
+    }
+    const unite = ingredient?.unit || null;
+    let resultat;
+    if (quantite === null) {
+      resultat = unite ? `${formaterUnite(unite, null)} ${eliderNom(nom)}${nom}` : nom;
+    } else {
+      const prefixe = ingredient?.approx ? "≈ " : "";
+      if (unite) {
+        resultat = `${prefixe}${formaterNombre(quantite)} ${formaterUnite(unite, quantite)} ${eliderNom(nom)}${nom}`;
+      } else {
+        resultat = `${prefixe}${formaterNombre(quantite)} ${nom}`;
+      }
+    }
+    if (ingredient?.optional) resultat += " (facultatif)";
+    return resultat;
+  }
+
+  function retirerSectionIngredients(markdown) {
+    const lignes = String(markdown ?? "")
+      .replaceAll("\r\n", "\n")
+      .replaceAll("\r", "\n")
+      .split("\n");
+    const resultat = [];
+    let niveauIngredients = null;
+    for (const ligne of lignes) {
+      const titre = ligne.trim().match(/^(#{1,6})\s+(.+?)\s*#*$/);
+      if (titre) {
+        const niveau = titre[1].length;
+        if (niveauIngredients !== null && niveau <= niveauIngredients) niveauIngredients = null;
+        if (niveauIngredients === null && /ingr[ée]dients?/i.test(titre[2])) {
+          niveauIngredients = niveau;
+          continue;
+        }
+      }
+      if (niveauIngredients === null) resultat.push(ligne);
+    }
+    return resultat.join("\n");
+  }
+
+  function adapterMentionPortions(markdown, portions) {
+    return String(markdown ?? "").replace(
+      /Pour\s+\d+\s+personnes?/gi,
+      `Pour ${portions} personne${portions > 1 ? "s" : ""}`,
+    );
+  }
+
+  function htmlIngredientsAjustes(recette, portions) {
+    const lignes = (recette.ingredients || [])
+      .map(
+        (ingredient) =>
+          `<li>${echapperHtml(formaterIngredient(ingredient, portions, Number(recette.servings)))}</li>`,
+      )
+      .join("");
+    const note = recette.servings_approx
+      ? '<p class="ingredients-note">Portions de base estimées.</p>'
+      : "";
+    return `<section class="ingredients-ajustes">
+      <h2>Ingrédients</h2>
+      <p class="ingredients-sous-titre">Pour ${portions} personne${portions > 1 ? "s" : ""}</p>
+      ${note}
+      <ul>${lignes}</ul>
+    </section>`;
+  }
+
+  async function activerEcranAllume() {
+    if (!("wakeLock" in navigator)) return false;
+    if (sentinelleEcran) return true;
+    if (demandeEcran) return demandeEcran;
+    demandeEcran = (async () => {
+      try {
+        const sentinelle = await navigator.wakeLock.request("screen");
+        sentinelleEcran = sentinelle;
+        sentinelle.addEventListener("release", () => {
+          if (sentinelleEcran === sentinelle) sentinelleEcran = null;
+        });
+        return true;
+      } catch (erreur) {
+        sentinelleEcran = null;
+        return false;
+      } finally {
+        demandeEcran = null;
+      }
+    })();
+    return demandeEcran;
+  }
+
+  async function libererEcranAllume() {
+    const sentinelle = sentinelleEcran;
+    sentinelleEcran = null;
+    if (!sentinelle) return;
+    try {
+      await sentinelle.release();
+    } catch (erreur) {
+      /* veille déjà libérée */
+    }
+  }
+
   function htmlMarque() {
     return `<div class="brand"><span class="brand-mark">${SVG_MARQUE}</span><span>Menus</span></div>`;
   }
@@ -350,10 +530,11 @@
     });
   }
 
-  function htmlPlat(plat) {
+  function htmlPlat(plat, convives) {
     if (plat.type === "recette" && plat.recette_id && etat.payload?.recettes?.[plat.recette_id]) {
+      const nombreConvives = Number.isFinite(convives) ? convives : "";
       return `
-        <button type="button" class="plat" data-recette="${echapperHtml(plat.recette_id)}">
+        <button type="button" class="plat" data-recette="${echapperHtml(plat.recette_id)}" data-convives="${echapperHtml(nombreConvives)}">
           <span>${echapperHtml(plat.titre)}</span>
           <span class="plat-chevron" aria-hidden="true">›</span>
         </button>`;
@@ -372,7 +553,7 @@
         const contenu = jour[repas] || { convives: null, plats: [] };
         const plats = Array.isArray(contenu.plats) ? contenu.plats : [];
         const liste = plats.length
-          ? plats.map(htmlPlat).join("")
+          ? plats.map((plat) => htmlPlat(plat, contenu.convives)).join("")
           : '<p class="repas-vide">Rien de prévu</p>';
         const convives = Number.isFinite(contenu.convives)
           ? `<span class="repas-convives">${contenu.convives} pers.</span>`
@@ -513,6 +694,33 @@
     return `${d.jour} ${d.mois} ${d.annee}`;
   }
 
+  function dateHeureLongue(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    try {
+      return new Intl.DateTimeFormat("fr-FR", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+        .format(date)
+        .replace(",", " à");
+    } catch (erreur) {
+      return date.toLocaleString("fr-FR");
+    }
+  }
+
+  function lirePrefAfficherCoches() {
+    return lireStockage(PREF_AFFICHER_COCHES) === "1";
+  }
+
+  function ecrirePrefAfficherCoches(valeur) {
+    ecrireStockage(PREF_AFFICHER_COCHES, valeur ? "1" : "0");
+  }
+
   function cleEtatListe(listeId) {
     return `menusMobile.courses.${listeId}`;
   }
@@ -619,7 +827,8 @@
     document.getElementById("swipe-zone").addEventListener("click", (evenement) => {
       const cible = evenement.target instanceof Element ? evenement.target.closest("[data-recette]") : null;
       if (!cible) return;
-      ouvrirRecette(cible.getAttribute("data-recette"));
+      const convives = Number.parseInt(cible.getAttribute("data-convives") || "", 10);
+      ouvrirRecette(cible.getAttribute("data-recette"), convives);
     });
 
     installerSwipe();
@@ -643,10 +852,12 @@
 
     const listeId = String(liste.id || `courses_${liste.debut}_${liste.fin}`);
     const coches = lireEtatListe(listeId);
+    let afficherCoches = lirePrefAfficherCoches();
     const rayons = (liste.rayons || []).filter(
       (rayon) => rayon && Array.isArray(rayon.articles) && rayon.articles.length,
     );
     const total = rayons.reduce((nombre, rayon) => nombre + rayon.articles.length, 0);
+    const dateMaj = dateHeureLongue(liste.genere_le);
 
     const rayonsHtml = rayons
       .map((rayon, indexRayon) => {
@@ -680,13 +891,19 @@
         <header class="courses-entete">
           <span class="courses-surtitre">Liste de courses</span>
           <h1>Du ${echapperHtml(dateLongue(liste.debut))}<br>au ${echapperHtml(dateLongue(liste.fin))}</h1>
+          ${dateMaj ? `<p class="courses-maj">Mise à jour le ${echapperHtml(dateMaj)}</p>` : ""}
           <div class="courses-progression">
             <span id="courses-compteur"></span>
             <button type="button" class="lien-discret" id="courses-reinitialiser">Tout décocher</button>
           </div>
           <div class="barre-progression" aria-hidden="true"><span id="courses-barre"></span></div>
+          <label class="courses-option">
+            <input type="checkbox" id="courses-afficher-coches" ${afficherCoches ? "checked" : ""}>
+            <span>Afficher les articles cochés</span>
+          </label>
         </header>
         ${rayonsHtml || '<p class="courses-vide-texte">Cette liste ne contient aucun article.</p>'}
+        <p class="courses-tout-coche" id="courses-tout-coche" hidden>Tous les articles sont cochés.</p>
       </section>`;
 
     const majProgression = () => {
@@ -700,15 +917,41 @@
       if (boutonReset) boutonReset.disabled = nb === 0;
     };
 
+    const majVisibilite = () => {
+      vue.querySelectorAll("input[data-article]").forEach((input) => {
+        const article = input.closest(".article");
+        if (!article) return;
+        article.classList.toggle("masque", input.checked && !afficherCoches);
+      });
+      vue.querySelectorAll(".courses-rayon").forEach((section) => {
+        const visibles = Array.from(section.querySelectorAll(".article")).some(
+          (article) => !article.classList.contains("masque"),
+        );
+        section.classList.toggle("masque", !visibles);
+      });
+      const cases = Array.from(vue.querySelectorAll("input[data-article]"));
+      const toutCoches = total > 0 && cases.every((input) => input.checked);
+      const message = document.getElementById("courses-tout-coche");
+      if (message) message.hidden = !(toutCoches && !afficherCoches);
+    };
+
     vue.addEventListener("change", (evenement) => {
       const input = evenement.target instanceof HTMLInputElement ? evenement.target : null;
-      if (!input || !input.matches("input[data-article]")) return;
+      if (!input) return;
+      if (input.id === "courses-afficher-coches") {
+        afficherCoches = input.checked;
+        ecrirePrefAfficherCoches(afficherCoches);
+        majVisibilite();
+        return;
+      }
+      if (!input.matches("input[data-article]")) return;
       const articleId = input.getAttribute("data-article");
       if (input.checked) coches[articleId] = true;
       else delete coches[articleId];
       ecrireEtatListe(listeId, coches);
       input.closest(".article")?.classList.toggle("coche", input.checked);
       majProgression();
+      majVisibilite();
     });
 
     document.getElementById("courses-reinitialiser")?.addEventListener("click", () => {
@@ -721,15 +964,26 @@
         input.closest(".article")?.classList.remove("coche");
       });
       majProgression();
+      majVisibilite();
     });
 
     majProgression();
+    majVisibilite();
   }
 
-  function ouvrirRecette(recetteId) {
+  function ouvrirRecette(recetteId, convivesRepas = null) {
     const recette = etat.payload?.recettes?.[recetteId];
     if (!recette) return;
     document.getElementById("recette-overlay")?.remove();
+    libererEcranAllume();
+
+    const baseServings = Number(recette.servings);
+    const portionsBase = Number.isFinite(baseServings) && baseServings >= 1 ? baseServings : null;
+    const ingredients = Array.isArray(recette.ingredients) ? recette.ingredients : [];
+    const peutAjuster = Boolean(portionsBase && ingredients.length);
+    const convives = Number.isFinite(convivesRepas) && convivesRepas >= 1 ? Math.round(convivesRepas) : null;
+    let portions = Math.min(PORTIONS_MAX, Math.max(PORTIONS_MIN, convives ?? portionsBase ?? 4));
+    let modeCuisine = false;
 
     const overlay = document.createElement("div");
     overlay.id = "recette-overlay";
@@ -741,7 +995,9 @@
       `<span class="badge">${recette.source === "locale" ? "Recette locale" : "Recette du site"}</span>`,
     ];
     if (recette.a_valider) badges.push('<span class="badge accent">Brouillon IA</span>');
-    const base = recette.servings ? `Base : ${recette.servings} personnes` : "Base inconnue";
+    const base = portionsBase
+      ? `Base : ${formaterNombre(portionsBase)} personne${portionsBase > 1 ? "s" : ""}${recette.servings_approx ? " (estimée)" : ""}`
+      : "Base inconnue";
     const tags = (recette.tags || []).slice(0, 5).join(" · ");
 
     overlay.innerHTML = `
@@ -752,15 +1008,121 @@
           <h1 class="recette-titre" id="recette-titre">${echapperHtml(recette.title)}</h1>
           <p class="recette-meta">${echapperHtml(base)}${tags ? ` · ${echapperHtml(tags)}` : ""}</p>
         </header>
-        <div class="recette-contenu">${rendreMarkdown(recette.content, { sauterTitre: true })}</div>
+        <section class="cuisine-controles" aria-label="Mode cuisine">
+          ${
+            peutAjuster
+              ? `<div class="cuisine-portions">
+                  <span class="cuisine-label">Portions</span>
+                  <div class="cuisine-stepper">
+                    <button type="button" class="cuisine-bouton" id="portions-moins" aria-label="Retirer une portion">−</button>
+                    <input type="number" id="portions-valeur" min="${PORTIONS_MIN}" max="${PORTIONS_MAX}" step="1" inputmode="numeric" value="${portions}" aria-label="Nombre de portions">
+                    <button type="button" class="cuisine-bouton" id="portions-plus" aria-label="Ajouter une portion">+</button>
+                  </div>
+                </div>`
+              : '<p class="cuisine-note">Les portions ne peuvent pas être ajustées pour cette recette.</p>'
+          }
+          <div class="cuisine-ecran-ligne">
+            <span class="cuisine-ecran" id="cuisine-ecran">Mode cuisine : garde l’écran allumé.</span>
+            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false">Mode cuisine</button>
+          </div>
+        </section>
+        <div class="recette-contenu" id="recette-contenu"></div>
       </div>`;
 
     document.body.append(overlay);
     document.body.style.overflow = "hidden";
+
+    const zoneContenu = document.getElementById("recette-contenu");
+    const boutonMode = document.getElementById("recette-mode-cuisine");
+    const texteEcran = document.getElementById("cuisine-ecran");
+
+    const rendreContenu = () => {
+      if (!zoneContenu) return;
+      if (peutAjuster) {
+        const markdown = adapterMentionPortions(retirerSectionIngredients(recette.content), portions);
+        zoneContenu.innerHTML =
+          htmlIngredientsAjustes(recette, portions) +
+          rendreMarkdown(markdown, { sauterTitre: true });
+      } else {
+        zoneContenu.innerHTML = rendreMarkdown(recette.content, { sauterTitre: true });
+      }
+    };
+
+    const majBoutonMode = () => {
+      if (!boutonMode) return;
+      boutonMode.setAttribute("aria-pressed", modeCuisine ? "true" : "false");
+      boutonMode.textContent = modeCuisine ? "Quitter le mode cuisine" : "Mode cuisine";
+      boutonMode.classList.toggle("actif", modeCuisine);
+    };
+
+    const majTexteEcran = (actif, ok = false) => {
+      if (!texteEcran) return;
+      if (!actif) {
+        texteEcran.textContent = "Mode cuisine : garde l’écran allumé.";
+      } else if (!("wakeLock" in navigator)) {
+        texteEcran.textContent = "Le maintien de l’écran allumé n’est pas disponible sur cet appareil.";
+      } else if (ok) {
+        texteEcran.textContent = "Écran maintenu allumé.";
+      } else {
+        texteEcran.textContent = "Impossible de maintenir l’écran allumé (mode économie d’énergie ?).";
+      }
+    };
+
+    const appliquerPortions = (valeur) => {
+      const nombre = Number.parseInt(valeur, 10);
+      if (!Number.isFinite(nombre)) return;
+      portions = Math.min(PORTIONS_MAX, Math.max(PORTIONS_MIN, nombre));
+      const champ = document.getElementById("portions-valeur");
+      if (champ) champ.value = String(portions);
+      rendreContenu();
+    };
+
+    const champPortions = document.getElementById("portions-valeur");
+    document.getElementById("portions-moins")?.addEventListener("click", () => {
+      appliquerPortions(portions - 1);
+    });
+    document.getElementById("portions-plus")?.addEventListener("click", () => {
+      appliquerPortions(portions + 1);
+    });
+    champPortions?.addEventListener("change", () => {
+      const nombre = Number.parseInt(champPortions.value, 10);
+      if (Number.isFinite(nombre)) appliquerPortions(nombre);
+      else champPortions.value = String(portions);
+    });
+
+    const surVisibilite = () => {
+      if (modeCuisine && document.visibilityState === "visible" && !sentinelleEcran) {
+        activerEcranAllume().then((ok) => {
+          if (modeCuisine) majTexteEcran(true, ok);
+          else libererEcranAllume();
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", surVisibilite);
+
+    boutonMode?.addEventListener("click", async () => {
+      if (modeCuisine) {
+        modeCuisine = false;
+        await libererEcranAllume();
+        majBoutonMode();
+        majTexteEcran(false);
+        return;
+      }
+      modeCuisine = true;
+      majBoutonMode();
+      if (texteEcran) texteEcran.textContent = "Activation du maintien de l’écran allumé…";
+      const ok = await activerEcranAllume();
+      if (modeCuisine) majTexteEcran(true, ok);
+      else await libererEcranAllume();
+    });
+
     const fermer = () => {
+      modeCuisine = false;
+      libererEcranAllume();
+      document.removeEventListener("keydown", surTouche);
+      document.removeEventListener("visibilitychange", surVisibilite);
       overlay.remove();
       document.body.style.overflow = "";
-      document.removeEventListener("keydown", surTouche);
     };
     const surTouche = (evenement) => {
       if (evenement.key === "Escape") fermer();
@@ -768,6 +1130,7 @@
     document.addEventListener("keydown", surTouche);
     document.getElementById("recette-retour").addEventListener("click", fermer);
     overlay.querySelector("#recette-retour")?.focus();
+    rendreContenu();
   }
 
   async function demarrer() {

@@ -671,6 +671,140 @@ button.plat:active {
   border-top: 1px solid var(--border);
 }
 
+.cuisine-controles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(52, 35, 88, 0.45), rgba(22, 14, 40, 0.52));
+}
+
+.cuisine-portions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cuisine-label {
+  color: var(--text-doux);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.cuisine-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cuisine-bouton {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: rgba(196, 174, 255, 0.12);
+  color: var(--text);
+  font-size: 21px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.cuisine-bouton:active {
+  background: rgba(196, 174, 255, 0.22);
+}
+
+#portions-valeur {
+  width: 54px;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(10, 6, 20, 0.35);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 750;
+  text-align: center;
+  appearance: textfield;
+  -webkit-appearance: textfield;
+}
+
+#portions-valeur::-webkit-inner-spin-button,
+#portions-valeur::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.cuisine-ecran-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cuisine-ecran {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.btn-mode-cuisine {
+  flex: 0 1 auto;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: rgba(196, 174, 255, 0.1);
+  color: var(--text-doux);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-mode-cuisine.actif {
+  border-color: var(--accent);
+  background: rgba(242, 157, 75, 0.16);
+  color: var(--accent-fort);
+}
+
+.cuisine-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.ingredients-ajustes {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ingredients-ajustes h2 {
+  margin-top: 0;
+}
+
+.recette-contenu .ingredients-sous-titre {
+  margin: -4px 0 10px;
+  color: var(--accent-fort);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.recette-contenu .ingredients-note {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 @media (min-width: 620px) {
   .app {
     max-width: 600px;
@@ -773,6 +907,13 @@ button.plat:active {
   letter-spacing: -0.02em;
 }
 
+.courses-maj {
+  margin: -6px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .courses-progression {
   display: flex;
   align-items: center;
@@ -811,6 +952,52 @@ button.plat:active {
   border-radius: inherit;
   background: linear-gradient(90deg, var(--accent-fort), var(--accent));
   transition: width 0.2s ease;
+}
+
+.courses-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.courses-option input {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px solid rgba(196, 174, 255, 0.38);
+  border-radius: 6px;
+  background: rgba(10, 6, 20, 0.45);
+  cursor: pointer;
+}
+
+.courses-option input::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  transform: scale(0);
+  clip-path: polygon(14% 44%, 0 65%, 40% 100%, 100% 16%, 82% 0, 38% 60%);
+  background: var(--accent-ink);
+  transition: transform 0.1s ease-in-out;
+}
+
+.courses-option input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.courses-option input:checked::before {
+  transform: scale(1);
 }
 
 .courses-rayon {
@@ -938,6 +1125,26 @@ button.plat:active {
 
 .article.coche .article-qte {
   background: transparent;
+}
+
+.article.masque,
+.courses-rayon.masque {
+  display: none;
+}
+
+.courses-tout-coche {
+  margin: 6px 0 0;
+  padding: 18px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(34, 23, 58, 0.5);
+  color: var(--text-doux);
+  font-size: 14px;
+  text-align: center;
+}
+
+.courses-tout-coche[hidden] {
+  display: none;
 }
 
 .courses-vide {
