@@ -9,6 +9,12 @@
   const JOURS_HISTORIQUE = 10;
   const PORTIONS_MIN = 1;
   const PORTIONS_MAX = 50;
+  const PHOTO_TOKEN_STOCKAGE = "menusMobile.githubToken";
+  const PHOTO_DB_NOM = "menusMobilePhotos";
+  const PHOTO_DB_STORE = "attente";
+  const PHOTO_MAX_DIMENSION = 1600;
+  const PHOTO_QUALITE = 0.82;
+  const PHOTO_DEPOT_DEFAUT = { proprietaire: "phlered", nom: "menus-photos", dossier: "pending" };
   const UNITES_PLURIEL = Object.freeze({
     tranche: "tranches",
     gousse: "gousses",
@@ -445,6 +451,435 @@
 
   function htmlMarque() {
     return `<div class="brand"><span class="brand-mark">${SVG_MARQUE}</span><span>Menus</span></div>`;
+  }
+
+  function configDepotPhotos() {
+    const fourni = etat.payload?.photo_depot;
+    return {
+      proprietaire: String(fourni?.proprietaire || PHOTO_DEPOT_DEFAUT.proprietaire),
+      nom: String(fourni?.nom || PHOTO_DEPOT_DEFAUT.nom),
+      dossier: String(fourni?.dossier || PHOTO_DEPOT_DEFAUT.dossier),
+    };
+  }
+
+  function lireTokenGithub() {
+    return String(lireStockage(PHOTO_TOKEN_STOCKAGE) || "").trim();
+  }
+
+  function enregistrerTokenGithub(valeur) {
+    const token = String(valeur || "").trim();
+    if (token) ecrireStockage(PHOTO_TOKEN_STOCKAGE, token);
+    else supprimerStockage(PHOTO_TOKEN_STOCKAGE);
+  }
+
+  function clePhoto(source, slug) {
+    return `${source}--${slug}`;
+  }
+
+  function ouvrirBasePhotos() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) {
+        reject(new Error("Stockage local des photos indisponible."));
+        return;
+      }
+      const requete = indexedDB.open(PHOTO_DB_NOM, 1);
+      requete.onupgradeneeded = () => {
+        const base = requete.result;
+        if (!base.objectStoreNames.contains(PHOTO_DB_STORE)) {
+          base.createObjectStore(PHOTO_DB_STORE, { keyPath: "cle" });
+        }
+      };
+      requete.onsuccess = () => resolve(requete.result);
+      requete.onerror = () => reject(requete.error || new Error("Stockage local des photos indisponible."));
+    });
+  }
+
+  async function operationPhotos(mode, action) {
+    const base = await ouvrirBasePhotos();
+    return new Promise((resolve, reject) => {
+      const transaction = base.transaction(PHOTO_DB_STORE, mode);
+      const magasin = transaction.objectStore(PHOTO_DB_STORE);
+      const requete = action(magasin);
+      requete.onsuccess = () => resolve(requete.result);
+      requete.onerror = () => reject(requete.error || new Error("Stockage local des photos indisponible."));
+    });
+  }
+
+  function enregistrerPhotoAttente(photo) {
+    return operationPhotos("readwrite", (magasin) => magasin.put(photo));
+  }
+
+  function lirePhotoAttente(cle) {
+    return operationPhotos("readonly", (magasin) => magasin.get(cle));
+  }
+
+  function supprimerPhotoAttente(cle) {
+    return operationPhotos("readwrite", (magasin) => magasin.delete(cle));
+  }
+
+  function listerPhotosAttente() {
+    return operationPhotos("readonly", (magasin) => magasin.getAll());
+  }
+
+  function blobEnBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const lecteur = new FileReader();
+      lecteur.onload = () => {
+        const resultat = String(lecteur.result || "");
+        const virgule = resultat.indexOf(",");
+        resolve(virgule >= 0 ? resultat.slice(virgule + 1) : "");
+      };
+      lecteur.onerror = () => reject(lecteur.error || new Error("Lecture de la photo impossible."));
+      lecteur.readAsDataURL(blob);
+    });
+  }
+
+  async function chargerImageFichier(fichier) {
+    if ("createImageBitmap" in window) {
+      try {
+        return await createImageBitmap(fichier, { imageOrientation: "from-image" });
+      } catch (erreur) {
+        /* essayer avec Image */
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      const url = URL.createObjectURL(fichier);
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Photo illisible ou format non pris en charge."));
+      };
+      image.src = url;
+    });
+  }
+
+  async function compresserPhoto(fichier) {
+    const image = await chargerImageFichier(fichier);
+    const largeur = image.width || image.naturalWidth || 0;
+    const hauteur = image.height || image.naturalHeight || 0;
+    if (!largeur || !hauteur) throw new Error("Dimensions de la photo illisibles.");
+    const echelle = Math.min(1, PHOTO_MAX_DIMENSION / Math.max(largeur, hauteur));
+    const largeurCible = Math.max(1, Math.round(largeur * echelle));
+    const hauteurCible = Math.max(1, Math.round(hauteur * echelle));
+    const canvas = document.createElement("canvas");
+    canvas.width = largeurCible;
+    canvas.height = hauteurCible;
+    const contexte = canvas.getContext("2d");
+    if (!contexte) throw new Error("Impossible de préparer la photo.");
+    contexte.fillStyle = "#ffffff";
+    contexte.fillRect(0, 0, largeurCible, hauteurCible);
+    contexte.drawImage(image, 0, 0, largeurCible, hauteurCible);
+    if (typeof image.close === "function") image.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITE));
+    if (!blob) throw new Error("Impossible de préparer la photo.");
+    if (blob.size > 10 * 1024 * 1024) throw new Error("Photo trop volumineuse après compression.");
+    return blob;
+  }
+
+  function entetesGithub(token, avecJson = false) {
+    const entetes = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    };
+    if (avecJson) entetes["Content-Type"] = "application/json";
+    return entetes;
+  }
+
+  function urlDepotGithub() {
+    const config = configDepotPhotos();
+    return `https://api.github.com/repos/${encodeURIComponent(config.proprietaire)}/${encodeURIComponent(config.nom)}`;
+  }
+
+  function urlContenuPhotoGithub(nomFichier) {
+    const config = configDepotPhotos();
+    const segments = `${config.dossier}/${nomFichier}`.split("/").filter(Boolean).map(encodeURIComponent);
+    return `${urlDepotGithub()}/contents/${segments.join("/")}`;
+  }
+
+  function erreurGithub(reponse, donnees) {
+    const detail = donnees && donnees.message ? ` (${donnees.message})` : "";
+    if (reponse.status === 401) return new Error("Jeton GitHub invalide ou expiré.");
+    if (reponse.status === 403) return new Error(`Le jeton GitHub n'a pas les droits nécessaires${detail}.`);
+    if (reponse.status === 404) return new Error("Dépôt GitHub introuvable ou inaccessible avec ce jeton.");
+    return new Error(`GitHub a refusé l'opération (${reponse.status})${detail}.`);
+  }
+
+  async function testerTokenGithub(token) {
+    const valeur = String(token || lireTokenGithub() || "").trim();
+    if (!valeur) throw new Error("Jeton GitHub manquant.");
+    const reponse = await fetch(urlDepotGithub(), { headers: entetesGithub(valeur) });
+    if (!reponse.ok) {
+      let donnees = null;
+      try {
+        donnees = await reponse.json();
+      } catch (erreur) {
+        /* réponse non JSON */
+      }
+      throw erreurGithub(reponse, donnees);
+    }
+  }
+
+  async function envoyerPhotoGithub(photo) {
+    const token = lireTokenGithub();
+    if (!token) throw new Error("Configure d'abord le jeton GitHub.");
+    const nomFichier = `${photo.source}--${photo.slug}.jpg`;
+    const url = urlContenuPhotoGithub(nomFichier);
+    let sha = null;
+    const existante = await fetch(url, { headers: entetesGithub(token) });
+    if (existante.ok) {
+      const donnees = await existante.json();
+      sha = donnees.sha || null;
+    } else if (existante.status !== 404) {
+      let donnees = null;
+      try {
+        donnees = await existante.json();
+      } catch (erreur) {
+        /* réponse non JSON */
+      }
+      throw erreurGithub(existante, donnees);
+    }
+    const contenu = await blobEnBase64(photo.blob);
+    const corps = {
+      message: `photo ${photo.source} : ${photo.slug}`,
+      content: contenu,
+      branch: "main",
+    };
+    if (sha) corps.sha = sha;
+    let reponse = await fetch(url, {
+      method: "PUT",
+      headers: entetesGithub(token, true),
+      body: JSON.stringify(corps),
+    });
+    if (reponse.status === 409) {
+      const relue = await fetch(url, { headers: entetesGithub(token) });
+      if (relue.ok) {
+        const donnees = await relue.json();
+        corps.sha = donnees.sha;
+        reponse = await fetch(url, {
+          method: "PUT",
+          headers: entetesGithub(token, true),
+          body: JSON.stringify(corps),
+        });
+      }
+    }
+    if (!reponse.ok) {
+      let donnees = null;
+      try {
+        donnees = await reponse.json();
+      } catch (erreur) {
+        /* réponse non JSON */
+      }
+      throw erreurGithub(reponse, donnees);
+    }
+    return reponse.json();
+  }
+
+  let vidagePhotosEnCours = false;
+
+  async function viderPhotosAttente() {
+    if (vidagePhotosEnCours || !navigator.onLine || !lireTokenGithub()) return;
+    vidagePhotosEnCours = true;
+    try {
+      const photos = await listerPhotosAttente();
+      for (const photo of photos) {
+        try {
+          await envoyerPhotoGithub(photo);
+          await supprimerPhotoAttente(photo.cle);
+          document.dispatchEvent(new CustomEvent("menus-photo-envoyee", { detail: { cle: photo.cle } }));
+        } catch (erreur) {
+          break;
+        }
+      }
+    } catch (erreur) {
+      /* stockage local indisponible */
+    } finally {
+      vidagePhotosEnCours = false;
+    }
+  }
+
+  function configurerPhotoRecette(overlay, recette, recetteId) {
+    const section = overlay.querySelector("#photo-recette");
+    if (!section) return;
+    const source = recette.source || String(recetteId).split(":")[0];
+    const slug = recette.slug || String(recetteId).split(":")[1];
+    const cle = clePhoto(source, slug);
+    const boutonPrendre = section.querySelector("#photo-prendre");
+    const boutonConfigurer = section.querySelector("#photo-configurer");
+    const champFichier = section.querySelector("#photo-fichier");
+    const apercu = section.querySelector("#photo-apercu");
+    const imageApercu = section.querySelector("#photo-image");
+    const boutonInserer = section.querySelector("#photo-inserer");
+    const statut = section.querySelector("#photo-statut");
+    const panneauConfig = section.querySelector("#photo-config");
+    const champToken = section.querySelector("#photo-token");
+    const configMessage = section.querySelector("#photo-config-message");
+    let photoCourante = null;
+    let urlApercu = null;
+
+    const afficherStatut = (texte, type = "info") => {
+      if (!statut) return;
+      statut.textContent = texte || "";
+      statut.dataset.type = type;
+      statut.hidden = !texte;
+    };
+
+    const afficherConfigMessage = (texte, type = "info") => {
+      if (!configMessage) return;
+      configMessage.textContent = texte || "";
+      configMessage.dataset.type = type;
+      configMessage.hidden = !texte;
+    };
+
+    const oublierApercu = () => {
+      if (urlApercu) URL.revokeObjectURL(urlApercu);
+      urlApercu = null;
+      photoCourante = null;
+      if (apercu) apercu.hidden = true;
+      if (boutonPrendre) boutonPrendre.textContent = "Prendre une photo";
+      if (boutonInserer) {
+        boutonInserer.disabled = false;
+        boutonInserer.textContent = "Insérer dans les recettes";
+      }
+    };
+
+    const afficherApercu = (blob) => {
+      if (urlApercu) URL.revokeObjectURL(urlApercu);
+      urlApercu = URL.createObjectURL(blob);
+      photoCourante = { cle, source, slug, titre: recette.title || slug, blob, cree_le: Date.now() };
+      if (imageApercu) imageApercu.src = urlApercu;
+      if (apercu) apercu.hidden = false;
+      if (boutonPrendre) boutonPrendre.textContent = "Reprendre la photo";
+      if (boutonInserer) {
+        boutonInserer.disabled = false;
+        boutonInserer.textContent = "Insérer dans les recettes";
+      }
+    };
+
+    const ouvrirConfiguration = () => {
+      if (!panneauConfig) return;
+      panneauConfig.hidden = false;
+      if (champToken) {
+        champToken.value = lireTokenGithub();
+        champToken.focus();
+      }
+    };
+
+    boutonPrendre?.addEventListener("click", () => {
+      if (!champFichier) return;
+      champFichier.value = "";
+      champFichier.click();
+    });
+
+    boutonConfigurer?.addEventListener("click", () => {
+      if (!panneauConfig) return;
+      panneauConfig.hidden = !panneauConfig.hidden;
+      if (!panneauConfig.hidden && champToken) {
+        champToken.value = lireTokenGithub();
+        champToken.focus();
+      }
+    });
+
+    champFichier?.addEventListener("change", async () => {
+      const fichier = champFichier.files && champFichier.files[0];
+      if (!fichier) return;
+      afficherStatut("Préparation de la photo…", "info");
+      try {
+        const blob = await compresserPhoto(fichier);
+        afficherApercu(blob);
+        afficherStatut("", "info");
+      } catch (erreur) {
+        oublierApercu();
+        afficherStatut(erreur.message || "Impossible de préparer la photo.", "erreur");
+      } finally {
+        champFichier.value = "";
+      }
+    });
+
+    section.querySelector("#photo-token-enregistrer")?.addEventListener("click", () => {
+      const valeur = String(champToken?.value || "").trim();
+      if (!valeur) {
+        afficherConfigMessage("Saisis un jeton GitHub.", "erreur");
+        return;
+      }
+      enregistrerTokenGithub(valeur);
+      afficherConfigMessage("Jeton enregistré sur cet appareil.", "succes");
+    });
+
+    section.querySelector("#photo-token-tester")?.addEventListener("click", async () => {
+      const valeur = String(champToken?.value || "").trim();
+      afficherConfigMessage("Test de la connexion GitHub…", "info");
+      try {
+        await testerTokenGithub(valeur);
+        afficherConfigMessage("Connexion GitHub OK.", "succes");
+      } catch (erreur) {
+        afficherConfigMessage(erreur.message || "Connexion GitHub impossible.", "erreur");
+      }
+    });
+
+    section.querySelector("#photo-token-oublier")?.addEventListener("click", () => {
+      enregistrerTokenGithub("");
+      if (champToken) champToken.value = "";
+      afficherConfigMessage("Jeton oublié sur cet appareil.", "info");
+    });
+
+    boutonInserer?.addEventListener("click", async () => {
+      if (!photoCourante || !boutonInserer) return;
+      if (!lireTokenGithub()) {
+        afficherStatut("Configure le jeton GitHub avant d'envoyer la photo.", "erreur");
+        ouvrirConfiguration();
+        return;
+      }
+      boutonInserer.disabled = true;
+      boutonInserer.textContent = "Envoi…";
+      afficherStatut("Envoi de la photo vers GitHub…", "info");
+      try {
+        await envoyerPhotoGithub(photoCourante);
+        await supprimerPhotoAttente(cle).catch(() => {});
+        oublierApercu();
+        afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
+      } catch (erreur) {
+        if (!navigator.onLine || erreur instanceof TypeError) {
+          try {
+            await enregistrerPhotoAttente(photoCourante);
+            oublierApercu();
+            afficherStatut("Photo en attente d'envoi : elle partira dès le retour du réseau.", "attente");
+            return;
+          } catch (stockageErreur) {
+            afficherStatut(stockageErreur.message || "Stockage local indisponible.", "erreur");
+          }
+        } else {
+          afficherStatut(erreur.message || "Envoi de la photo impossible.", "erreur");
+        }
+        boutonInserer.disabled = false;
+        boutonInserer.textContent = "Insérer dans les recettes";
+      }
+    });
+
+    const surPhotoEnvoyee = (evenement) => {
+      if (evenement.detail?.cle !== cle) return;
+      oublierApercu();
+      afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
+    };
+    document.addEventListener("menus-photo-envoyee", surPhotoEnvoyee);
+
+    lirePhotoAttente(cle)
+      .then((photo) => {
+        if (!photo || !photo.blob) return;
+        afficherApercu(photo.blob);
+        afficherStatut("Photo en attente d'envoi. Clique sur « Insérer dans les recettes ».", "attente");
+      })
+      .catch(() => {});
+
+    return () => {
+      document.removeEventListener("menus-photo-envoyee", surPhotoEnvoyee);
+      if (urlApercu) URL.revokeObjectURL(urlApercu);
+      urlApercu = null;
+    };
   }
 
   function afficherChargement(texte = "Chargement des menus…") {
@@ -1008,6 +1443,31 @@
           <h1 class="recette-titre" id="recette-titre">${echapperHtml(recette.title)}</h1>
           <p class="recette-meta">${echapperHtml(base)}${tags ? ` · ${echapperHtml(tags)}` : ""}</p>
         </header>
+        <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
+          <div class="photo-recette-ligne">
+            <button type="button" class="lien-discret" id="photo-prendre">Prendre une photo</button>
+            <button type="button" class="lien-discret" id="photo-configurer">GitHub</button>
+          </div>
+          <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
+          <div class="photo-apercu" id="photo-apercu" hidden>
+            <img id="photo-image" alt="Aperçu de la photo">
+            <button type="button" class="lien-discret" id="photo-inserer">Insérer dans les recettes</button>
+          </div>
+          <p class="photo-statut" id="photo-statut" hidden></p>
+          <div class="photo-config" id="photo-config" hidden>
+            <p class="photo-config-note">Jeton GitHub fine-grained limité au dépôt <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong> avec le droit <strong>Contents: Read and write</strong>. Il reste stocké sur cet iPhone.</p>
+            <label class="photo-config-champ">
+              <span>Jeton GitHub</span>
+              <input type="password" id="photo-token" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+            </label>
+            <div class="photo-config-actions">
+              <button type="button" class="lien-discret" id="photo-token-enregistrer">Enregistrer</button>
+              <button type="button" class="lien-discret" id="photo-token-tester">Tester</button>
+              <button type="button" class="lien-discret" id="photo-token-oublier">Oublier</button>
+            </div>
+            <p class="photo-config-message" id="photo-config-message" hidden></p>
+          </div>
+        </section>
         <section class="cuisine-controles" aria-label="Mode cuisine">
           ${
             peutAjuster
@@ -1116,9 +1576,11 @@
       else await libererEcranAllume();
     });
 
+    let nettoyerPhoto = null;
     const fermer = () => {
       modeCuisine = false;
       libererEcranAllume();
+      if (nettoyerPhoto) nettoyerPhoto();
       document.removeEventListener("keydown", surTouche);
       document.removeEventListener("visibilitychange", surVisibilite);
       overlay.remove();
@@ -1131,6 +1593,7 @@
     document.getElementById("recette-retour").addEventListener("click", fermer);
     overlay.querySelector("#recette-retour")?.focus();
     rendreContenu();
+    nettoyerPhoto = configurerPhotoRecette(overlay, recette, recetteId);
   }
 
   async function demarrer() {
@@ -1186,5 +1649,11 @@
     });
   }
 
-  demarrer();
+  window.addEventListener("online", () => {
+    viderPhotosAttente();
+  });
+
+  demarrer().then(() => {
+    setTimeout(viderPhotosAttente, 500);
+  });
 })();

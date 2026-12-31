@@ -671,6 +671,124 @@ button.plat:active {
   border-top: 1px solid var(--border);
 }
 
+.photo-recette {
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(52, 35, 88, 0.45), rgba(22, 14, 40, 0.52));
+}
+
+.photo-recette-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.photo-apercu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.photo-apercu[hidden],
+.photo-config[hidden] {
+  display: none;
+}
+
+.photo-apercu img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(10, 6, 20, 0.45);
+}
+
+.photo-apercu .lien-discret {
+  align-self: flex-start;
+}
+
+.photo-statut {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.photo-statut[data-type="succes"] {
+  color: #a7f3c4;
+}
+
+.photo-statut[data-type="erreur"] {
+  color: #fca5a5;
+}
+
+.photo-statut[data-type="attente"] {
+  color: var(--accent-fort);
+}
+
+.photo-config {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.photo-config-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.photo-config-champ {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-doux);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.photo-config-champ input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: rgba(10, 6, 20, 0.45);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.photo-config-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-config-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.photo-config-message[data-type="succes"] {
+  color: #a7f3c4;
+}
+
+.photo-config-message[data-type="erreur"] {
+  color: #fca5a5;
+}
+
 .cuisine-controles {
   display: flex;
   flex-direction: column;
