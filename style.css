@@ -982,19 +982,15 @@ button.plat:active {
   margin: 0;
 }
 
-.cuisine-ecran-ligne {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
 .cuisine-ecran {
-  flex: 1 1 auto;
   margin: 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
+}
+
+.cuisine-ecran[hidden] {
+  display: none;
 }
 
 .btn-mode-cuisine {

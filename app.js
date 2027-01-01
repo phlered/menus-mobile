@@ -1509,6 +1509,7 @@
         <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
           <div class="photo-recette-ligne">
             <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}</button>
+            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false">Mode cuisine</button>
           </div>
           <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
@@ -1530,10 +1531,7 @@
                 </div>`
               : '<p class="cuisine-note">Les portions ne peuvent pas être ajustées pour cette recette.</p>'
           }
-          <div class="cuisine-ecran-ligne">
-            <span class="cuisine-ecran" id="cuisine-ecran">Mode cuisine : garde l’écran allumé.</span>
-            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false">Mode cuisine</button>
-          </div>
+          <p class="cuisine-ecran" id="cuisine-ecran" hidden></p>
         </section>
         <div class="recette-contenu" id="recette-contenu"></div>
       </div>`;
@@ -1567,8 +1565,12 @@
     const majTexteEcran = (actif, ok = false) => {
       if (!texteEcran) return;
       if (!actif) {
-        texteEcran.textContent = "Mode cuisine : garde l’écran allumé.";
-      } else if (!("wakeLock" in navigator)) {
+        texteEcran.textContent = "";
+        texteEcran.hidden = true;
+        return;
+      }
+      texteEcran.hidden = false;
+      if (!("wakeLock" in navigator)) {
         texteEcran.textContent = "Le maintien de l’écran allumé n’est pas disponible sur cet appareil.";
       } else if (ok) {
         texteEcran.textContent = "Écran maintenu allumé.";
@@ -1619,7 +1621,10 @@
       }
       modeCuisine = true;
       majBoutonMode();
-      if (texteEcran) texteEcran.textContent = "Activation du maintien de l’écran allumé…";
+      if (texteEcran) {
+        texteEcran.hidden = false;
+        texteEcran.textContent = "Activation du maintien de l’écran allumé…";
+      }
       const ok = await activerEcranAllume();
       if (modeCuisine) majTexteEcran(true, ok);
       else await libererEcranAllume();
