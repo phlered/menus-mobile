@@ -65,6 +65,7 @@
   let surToucheDetail = null;
   let departMinuteur = null;
   let fermerRecetteActive = null;
+  let modeCuisineGlobal = false;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -82,7 +83,7 @@
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
   const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
   const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.2a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.8 1.2-1.8 2.5"></path><path d="M12 16.7h.01"></path></svg>`;
-  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"></rect><rect x="8.8" y="5.2" width="6.4" height="12.2" rx="1.1" fill="currentColor" stroke="none" opacity="0.82"></rect><path d="M10.5 19.1h3"></path></svg>`;
+  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 14.5V10Z"></path><path d="M3 10h18M3 11.5h2M19 11.5h2"></path><path d="M8.5 10V8a3.5 3.5 0 0 1 7 0v2"></path><path d="M10 4.7c0-.8.5-1.3 1.2-1.6M13 4.7c0-.8.5-1.3 1.2-1.6"></path></svg>`;
   const SVG_MINUTEUR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.2 5.8l1.4-1.4"></path></svg>`;
 
   function echapperHtml(valeur) {
@@ -850,8 +851,8 @@
           <details>
             <summary>Mode cuisine</summary>
             <ul>
-              <li>Le bouton avec l’écran de téléphone allumé, à droite de l’appareil photo, maintient l’écran allumé pendant la consultation de la recette.</li>
-              <li>Toucher à nouveau ce bouton, ou quitter la recette, libère le maintien en éveil.</li>
+              <li>Le bouton casserole du dock en bas de l’écran active le mode cuisine global : l’écran reste allumé sur toutes les pages et les recettes.</li>
+              <li>Toucher à nouveau ce bouton pour quitter le mode. Il reste actif en changeant de recette ou d’onglet, et redémarre désactivé au rechargement de l’app.</li>
             </ul>
           </details>
           <details>
@@ -1291,6 +1292,29 @@
     });
   }
 
+  function htmlBoutonModeCuisine() {
+    const actif = modeCuisineGlobal;
+    const libelle = actif
+      ? "Quitter le mode cuisine"
+      : "Activer le mode cuisine — garder l’écran allumé";
+    return `<button type="button" class="minuteur-action minuteur-mode-cuisine${actif ? " actif" : ""}" id="minuteur-mode-cuisine" aria-pressed="${actif ? "true" : "false"}" aria-label="${libelle}" title="${libelle}">${SVG_MODE_CUISINE}</button>`;
+  }
+
+  async function basculerModeCuisineGlobal() {
+    if (modeCuisineGlobal) {
+      modeCuisineGlobal = false;
+      await relacherVeille("cuisine-globale");
+    } else {
+      modeCuisineGlobal = true;
+      const ok = await demanderVeille("cuisine-globale");
+      if (!ok) {
+        modeCuisineGlobal = false;
+        await relacherVeille("cuisine-globale");
+      }
+    }
+    rendreBanniereMinuteurs();
+  }
+
   function rendreBanniereMinuteurs({ reinitialiserScroll = false } = {}) {
     const conteneur = document.getElementById("minuteurs-flottants");
     if (!conteneur) return;
@@ -1298,24 +1322,26 @@
     const scroll = ancienneListe ? ancienneListe.scrollLeft : 0;
     conteneur.hidden = false;
     document.body.classList.add("minuteurs-visibles");
+    const boutonRetour = fermerRecetteActive
+      ? `<button type="button" class="minuteur-action minuteur-retour" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
+      : "";
     if (!minuteurs.length) {
       conteneur.classList.add("vide");
-      const boutonRetour = fermerRecetteActive
-        ? `<button type="button" class="minuteur-flottant minuteur-retour-flottant" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
-        : "";
-      conteneur.innerHTML = `<div class="minuteurs-flottants-groupe">${boutonRetour}<button type="button" class="minuteur-flottant" id="minuteur-flottant" aria-label="Ajouter un minuteur" title="Ajouter un minuteur">${SVG_MINUTEUR}</button></div>`;
+      conteneur.innerHTML = `<div class="minuteurs-flottants-groupe">
+        ${boutonRetour}
+        <button type="button" class="minuteur-action minuteur-action-timer" id="minuteur-flottant" aria-label="Ajouter un minuteur" title="Ajouter un minuteur">${SVG_MINUTEUR}</button>
+        ${htmlBoutonModeCuisine()}
+      </div>`;
       majBoutonsInlineMinuteurs();
       return;
     }
     conteneur.classList.remove("vide");
-    const boutonRetour = fermerRecetteActive
-      ? `<button type="button" class="minuteur-ajouter minuteur-retour" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
-      : "";
     conteneur.innerHTML = `
       <div class="minuteur-barre">
         ${boutonRetour}
-        <button type="button" class="minuteur-ajouter" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
+        <button type="button" class="minuteur-action minuteur-action-plus" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
         <div class="minuteurs-liste" id="minuteurs-liste">${minuteurs.map(htmlCarteMinuteur).join("")}</div>
+        ${htmlBoutonModeCuisine()}
       </div>`;
     const liste = document.getElementById("minuteurs-liste");
     if (liste) liste.scrollLeft = reinitialiserScroll ? 0 : scroll;
@@ -1613,6 +1639,10 @@
     conteneur.addEventListener("click", (evenement) => {
       const cible = evenement.target instanceof Element ? evenement.target : null;
       if (!cible) return;
+      if (cible.closest("#minuteur-mode-cuisine")) {
+        basculerModeCuisineGlobal();
+        return;
+      }
       if (cible.closest("#minuteur-retour")) {
         if (fermerRecetteActive) fermerRecetteActive();
         return;
@@ -1641,6 +1671,14 @@
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
         rafraichirMinuteurs();
+        if (modeCuisineGlobal && !sentinelleEcran) {
+          demanderVeille("cuisine-globale").then((ok) => {
+            if (!ok && modeCuisineGlobal) {
+              modeCuisineGlobal = false;
+              rendreBanniereMinuteurs();
+            }
+          });
+        }
         majVeilleMinuteurs();
       }
     });
@@ -2365,7 +2403,6 @@
     const recette = etat.payload?.recettes?.[recetteId];
     if (!recette) return;
     document.getElementById("recette-overlay")?.remove();
-    relacherVeille("cuisine");
 
     const baseServings = Number(recette.servings);
     const portionsBase = Number.isFinite(baseServings) && baseServings >= 1 ? baseServings : null;
@@ -2373,7 +2410,6 @@
     const peutAjuster = Boolean(portionsBase && ingredients.length);
     const convives = Number.isFinite(convivesRepas) && convivesRepas >= 1 ? Math.round(convivesRepas) : null;
     let portions = Math.min(PORTIONS_MAX, Math.max(PORTIONS_MIN, convives ?? portionsBase ?? 4));
-    let modeCuisine = false;
 
     const overlay = document.createElement("div");
     overlay.id = "recette-overlay";
@@ -2401,7 +2437,6 @@
         <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
           <div class="photo-recette-ligne">
             <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}<span class="photo-pastille" id="photo-pastille" hidden aria-hidden="true"></span></button>
-            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false" title="Garde l’écran allumé pendant la recette"><span class="btn-mode-cuisine-icone">${SVG_MODE_CUISINE}</span><span class="btn-mode-cuisine-texte">Mode cuisine</span></button>
           </div>
           <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
@@ -2410,7 +2445,7 @@
           </div>
           <p class="photo-statut" id="photo-statut" hidden></p>
         </section>
-        <section class="cuisine-controles" aria-label="Mode cuisine">
+        <section class="cuisine-controles" aria-label="Portions">
           ${
             peutAjuster
               ? `<div class="cuisine-portions">
@@ -2431,7 +2466,6 @@
     document.body.style.overflow = "hidden";
 
     const zoneContenu = document.getElementById("recette-contenu");
-    const boutonMode = document.getElementById("recette-mode-cuisine");
 
     const rendreContenu = () => {
       if (!zoneContenu) return;
@@ -2451,16 +2485,6 @@
       if (!bouton || bouton.disabled) return;
       demarrerMinuteurEtape(bouton, recette);
     });
-
-    const majBoutonMode = () => {
-      if (!boutonMode) return;
-      boutonMode.setAttribute("aria-pressed", modeCuisine ? "true" : "false");
-      const libelle = boutonMode.querySelector(".btn-mode-cuisine-texte");
-      const texte = modeCuisine ? "Quitter le mode cuisine" : "Mode cuisine";
-      if (libelle) libelle.textContent = texte;
-      else boutonMode.textContent = texte;
-      boutonMode.classList.toggle("actif", modeCuisine);
-    };
 
     const appliquerPortions = (valeur) => {
       const nombre = Number.parseInt(valeur, 10);
@@ -2484,60 +2508,10 @@
       else champPortions.value = String(portions);
     });
 
-    const surVisibilite = () => {
-      if (modeCuisine && document.visibilityState === "visible" && !sentinelleEcran) {
-        activerEcranAllume().then(async (ok) => {
-          if (!modeCuisine) {
-            await relacherVeille("cuisine");
-          } else if (!ok) {
-            modeCuisine = false;
-            await relacherVeille("cuisine");
-            majBoutonMode();
-            if (boutonMode) {
-              boutonMode.title = "Impossible de maintenir l’écran allumé sur cet appareil.";
-            }
-          }
-        });
-      }
-    };
-    document.addEventListener("visibilitychange", surVisibilite);
-
-    boutonMode?.addEventListener("click", async () => {
-      if (modeCuisine) {
-        modeCuisine = false;
-        await relacherVeille("cuisine");
-        majBoutonMode();
-        if (boutonMode) boutonMode.title = "Garde l’écran allumé pendant la recette";
-        return;
-      }
-      modeCuisine = true;
-      majBoutonMode();
-      const ok = await demanderVeille("cuisine");
-      if (!modeCuisine) {
-        await relacherVeille("cuisine");
-        return;
-      }
-      if (!ok) {
-        modeCuisine = false;
-        await relacherVeille("cuisine");
-        majBoutonMode();
-        if (boutonMode) {
-          boutonMode.title = !("wakeLock" in navigator)
-            ? "Maintien de l’écran allumé indisponible sur cet appareil"
-            : "Impossible de maintenir l’écran allumé (mode économie d’énergie ?)";
-        }
-        return;
-      }
-      if (boutonMode) boutonMode.title = "Écran maintenu allumé — touchez pour quitter";
-    });
-
     let nettoyerPhoto = null;
     const fermer = () => {
-      modeCuisine = false;
-      relacherVeille("cuisine");
       if (nettoyerPhoto) nettoyerPhoto();
       document.removeEventListener("keydown", surTouche);
-      document.removeEventListener("visibilitychange", surVisibilite);
       overlay.remove();
       document.body.style.overflow = "";
       if (fermerRecetteActive === fermer) {

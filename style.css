@@ -1636,11 +1636,12 @@ button.plat:active {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: max(10px, calc(env(safe-area-inset-bottom) - 22px));
   z-index: 70;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding: 0 10px;
   pointer-events: none;
 }
 
@@ -1651,7 +1652,7 @@ button.plat:active {
 .minuteurs-flottants.vide {
   justify-content: flex-end;
   align-items: center;
-  padding: 0 14px calc(8px + env(safe-area-inset-bottom));
+  padding: 0 12px;
 }
 
 .minuteurs-flottants-groupe {
@@ -1661,82 +1662,81 @@ button.plat:active {
   pointer-events: none;
 }
 
-.minuteur-flottant {
+.minuteur-action {
   display: grid;
   place-items: center;
   flex: none;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 50%;
-  background: rgba(34, 23, 58, 0.94);
-  color: var(--accent-fort);
-  box-shadow: 0 10px 28px rgba(2, 0, 10, 0.5);
-  backdrop-filter: blur(18px);
+  background: rgba(34, 23, 58, 0.8);
+  color: var(--text-doux);
+  font: inherit;
+  line-height: 1;
+  box-shadow: 0 6px 18px rgba(2, 0, 10, 0.32);
+  backdrop-filter: blur(16px);
   pointer-events: auto;
   cursor: pointer;
 }
 
-.minuteur-flottant svg {
+.minuteur-action:active {
+  background: var(--surface-2);
+}
+
+.minuteur-action svg {
+  width: 21px;
+  height: 21px;
+}
+
+.minuteur-action-timer {
+  color: var(--accent-fort);
+}
+
+.minuteur-action-timer svg {
   width: 22px;
   height: 22px;
 }
 
-.minuteur-flottant:active {
-  background: var(--surface-2);
-}
-
-.minuteur-retour-flottant {
-  color: var(--text-doux);
-  font-size: 29px;
-  line-height: 1;
-  padding-bottom: 4px;
-}
-
-.minuteur-barre {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  width: 100%;
-  max-width: 560px;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-  border: 1px solid var(--border-strong);
-  border-bottom: none;
-  border-radius: 18px 18px 0 0;
-  background: rgba(20, 13, 36, 0.94);
-  box-shadow: 0 -8px 30px rgba(2, 0, 10, 0.42);
-  backdrop-filter: blur(22px);
-  pointer-events: auto;
-}
-
-.minuteur-ajouter {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  min-height: 52px;
-  padding: 0;
-  border: 1px solid rgba(255, 190, 122, 0.55);
-  border-radius: 12px;
+.minuteur-action-plus {
+  border-color: rgba(255, 190, 122, 0.55);
   background: linear-gradient(180deg, #ffbe7a, var(--accent));
   color: var(--accent-ink);
   font-size: 25px;
   font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
+}
+
+.minuteur-action-plus:active {
+  filter: brightness(0.95);
+  background: linear-gradient(180deg, #ffbe7a, var(--accent));
 }
 
 .minuteur-retour {
-  border-color: var(--border-strong);
-  background: rgba(196, 174, 255, 0.1);
   color: var(--text-doux);
-  font-size: 27px;
+  font-size: 28px;
   padding-bottom: 3px;
 }
 
-.minuteur-retour:active {
-  background: rgba(196, 174, 255, 0.2);
+.minuteur-mode-cuisine.actif {
+  border-color: var(--accent);
+  background: rgba(242, 157, 75, 0.2);
+  color: var(--accent-fort);
+}
+
+.minuteur-barre {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: rgba(20, 13, 36, 0.94);
+  box-shadow: 0 10px 30px rgba(2, 0, 10, 0.5);
+  backdrop-filter: blur(22px);
+  pointer-events: auto;
 }
 
 .minuteurs-liste {
@@ -1904,14 +1904,15 @@ button.plat:active {
   align-items: center;
   justify-content: center;
   flex: none;
-  min-width: 58px;
-  height: 54px;
-  padding: 0 14px;
+  width: 56px;
+  min-width: 56px;
+  height: 56px;
+  padding: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 15px;
+  border-radius: 50%;
   background: rgba(196, 174, 255, 0.1);
   color: var(--text);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -1923,7 +1924,11 @@ button.plat:active {
 
 .minuteur-grand-pause {
   flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   max-width: 190px;
+  padding: 0 14px;
+  border-radius: 16px;
   font-size: 17px;
   white-space: nowrap;
 }
