@@ -1809,8 +1809,7 @@ button.plat:active {
   align-items: flex-end;
   justify-content: center;
   padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
-  background: rgba(5, 2, 13, 0.78);
-  backdrop-filter: blur(9px);
+  background: rgba(5, 2, 13, 0.14);
 }
 
 .minuteur-detail-fond {
@@ -1829,7 +1828,7 @@ button.plat:active {
   background:
     radial-gradient(420px 240px at 95% -10%, rgba(242, 157, 75, 0.18), transparent 65%),
     linear-gradient(160deg, rgba(53, 36, 89, 0.98), rgba(23, 15, 41, 0.98));
-  box-shadow: 0 24px 60px rgba(2, 0, 10, 0.5);
+  box-shadow: 0 24px 60px rgba(2, 0, 10, 0.62);
   text-align: center;
   animation: minuteur-monter 0.18s ease-out;
 }
