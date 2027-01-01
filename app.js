@@ -10,6 +10,7 @@
   const PORTIONS_MIN = 1;
   const PORTIONS_MAX = 50;
   const PHOTO_TOKEN_STOCKAGE = "menusMobile.githubToken";
+  const PHOTO_MARQUEUR_PREFIXE = "menusMobile.photo.";
   const PHOTO_DB_NOM = "menusMobilePhotos";
   const PHOTO_DB_STORE = "attente";
   const PHOTO_MAX_DIMENSION = 1600;
@@ -68,6 +69,7 @@
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
   const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
   const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>`;
 
   function echapperHtml(valeur) {
     return String(valeur ?? "")
@@ -478,6 +480,42 @@
     return `${source}--${slug}`;
   }
 
+  function lireMarqueurPhoto(cle) {
+    const brut = lireStockage(PHOTO_MARQUEUR_PREFIXE + cle);
+    if (!brut) return null;
+    try {
+      const valeur = JSON.parse(brut);
+      return valeur && typeof valeur === "object" ? valeur : null;
+    } catch (erreur) {
+      return null;
+    }
+  }
+
+  function ecrireMarqueurPhoto(cle, statut = "envoyee") {
+    ecrireStockage(
+      PHOTO_MARQUEUR_PREFIXE + cle,
+      JSON.stringify({ statut, date: Date.now() }),
+    );
+  }
+
+  function effacerMarqueurPhoto(cle) {
+    supprimerStockage(PHOTO_MARQUEUR_PREFIXE + cle);
+  }
+
+  function etatPhotoRecette(recette, cle) {
+    const photoSite = Boolean(recette?.photo_site);
+    const photoMaj = recette?.photo_maj ? Date.parse(recette.photo_maj) : 0;
+    const marqueur = lireMarqueurPhoto(cle);
+    if (marqueur && Number.isFinite(marqueur.date)) {
+      if (photoSite && photoMaj && photoMaj >= marqueur.date) {
+        effacerMarqueurPhoto(cle);
+        return "site";
+      }
+      return "envoyee";
+    }
+    return photoSite ? "site" : "aucune";
+  }
+
   function ouvrirBasePhotos() {
     return new Promise((resolve, reject) => {
       if (!("indexedDB" in window)) {
@@ -501,7 +539,19 @@
     return new Promise((resolve, reject) => {
       const transaction = base.transaction(PHOTO_DB_STORE, mode);
       const magasin = transaction.objectStore(PHOTO_DB_STORE);
-      const requete = action(magasin);
+      let requete;
+      try {
+        requete = action(magasin);
+      } catch (erreur) {
+        reject(erreur);
+        return;
+      }
+      transaction.onabort = () => {
+        reject(transaction.error || new Error("Stockage local des photos indisponible."));
+      };
+      transaction.onerror = () => {
+        reject(transaction.error || new Error("Stockage local des photos indisponible."));
+      };
       requete.onsuccess = () => resolve(requete.result);
       requete.onerror = () => reject(requete.error || new Error("Stockage local des photos indisponible."));
     });
@@ -689,9 +739,11 @@
     try {
       const photos = await listerPhotosAttente();
       for (const photo of photos) {
+        if (photo.statut === "brouillon") continue;
         try {
           await envoyerPhotoGithub(photo);
           await supprimerPhotoAttente(photo.cle);
+          ecrireMarqueurPhoto(photo.cle, "envoyee");
           document.dispatchEvent(new CustomEvent("menus-photo-envoyee", { detail: { cle: photo.cle } }));
         } catch (erreur) {
           break;
@@ -815,11 +867,12 @@
 
   function configurerPhotoRecette(overlay, recette, recetteId) {
     const section = overlay.querySelector("#photo-recette");
-    if (!section) return;
+    if (!section) return () => {};
     const source = recette.source || String(recetteId).split(":")[0];
     const slug = recette.slug || String(recetteId).split(":")[1];
     const cle = clePhoto(source, slug);
     const boutonPrendre = section.querySelector("#photo-prendre");
+    const pastille = section.querySelector("#photo-pastille");
     const champFichier = section.querySelector("#photo-fichier");
     const apercu = section.querySelector("#photo-apercu");
     const imageApercu = section.querySelector("#photo-image");
@@ -827,6 +880,7 @@
     const statut = section.querySelector("#photo-statut");
     let photoCourante = null;
     let urlApercu = null;
+    let promesseBrouillon = null;
 
     const afficherStatut = (texte, type = "info") => {
       if (!statut) return;
@@ -835,15 +889,40 @@
       statut.hidden = !texte;
     };
 
+    const majPastille = (classe) => {
+      if (!pastille) return;
+      pastille.hidden = !classe;
+      pastille.classList.toggle("site", classe === "site");
+      pastille.classList.toggle("attente", classe === "attente");
+    };
+
+    const majLibelleCamera = (texte) => {
+      if (!boutonPrendre) return;
+      boutonPrendre.setAttribute("aria-label", texte);
+      boutonPrendre.title = texte;
+    };
+
+    const afficherEtatSansApercu = (etatPhoto) => {
+      if (etatPhoto === "site") {
+        majPastille("site");
+        majLibelleCamera("Photo déjà sur le site — prendre une nouvelle photo");
+        afficherStatut("Photo déjà sur le site.", "succes");
+      } else if (etatPhoto === "envoyee") {
+        majPastille("attente");
+        majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
+        afficherStatut("Photo envoyée, en attente de publication sur le site.", "attente");
+      } else {
+        majPastille(null);
+        majLibelleCamera("Prendre une photo");
+        afficherStatut("", "info");
+      }
+    };
+
     const oublierApercu = () => {
       if (urlApercu) URL.revokeObjectURL(urlApercu);
       urlApercu = null;
       photoCourante = null;
       if (apercu) apercu.hidden = true;
-      if (boutonPrendre) {
-        boutonPrendre.setAttribute("aria-label", "Prendre une photo");
-        boutonPrendre.title = "Prendre une photo";
-      }
       if (boutonInserer) {
         boutonInserer.disabled = false;
         boutonInserer.textContent = "Insérer dans les recettes";
@@ -853,18 +932,25 @@
     const afficherApercu = (blob) => {
       if (urlApercu) URL.revokeObjectURL(urlApercu);
       urlApercu = URL.createObjectURL(blob);
-      photoCourante = { cle, source, slug, titre: recette.title || slug, blob, cree_le: Date.now() };
+      photoCourante = {
+        cle,
+        source,
+        slug,
+        titre: recette.title || slug,
+        blob,
+        cree_le: Date.now(),
+        statut: "brouillon",
+      };
       if (imageApercu) imageApercu.src = urlApercu;
       if (apercu) apercu.hidden = false;
-      if (boutonPrendre) {
-        boutonPrendre.setAttribute("aria-label", "Reprendre la photo");
-        boutonPrendre.title = "Reprendre la photo";
-      }
       if (boutonInserer) {
         boutonInserer.disabled = false;
         boutonInserer.textContent = "Insérer dans les recettes";
       }
+      majLibelleCamera("Reprendre la photo");
     };
+
+    afficherEtatSansApercu(etatPhotoRecette(recette, cle));
 
     boutonPrendre?.addEventListener("click", () => {
       if (!champFichier) return;
@@ -879,9 +965,15 @@
       try {
         const blob = await compresserPhoto(fichier);
         afficherApercu(blob);
-        afficherStatut("", "info");
+        majPastille("attente");
+        afficherStatut("Photo prise : à insérer dans les recettes.", "info");
+        promesseBrouillon = enregistrerPhotoAttente(photoCourante);
+        promesseBrouillon.catch(() => {
+          /* le brouillon reste en mémoire pour la session */
+        });
       } catch (erreur) {
         oublierApercu();
+        afficherEtatSansApercu(etatPhotoRecette(recette, cle));
         afficherStatut(erreur.message || "Impossible de préparer la photo.", "erreur");
       } finally {
         champFichier.value = "";
@@ -895,20 +987,39 @@
         ouvrirReglages("Configure le jeton GitHub avant d'envoyer la photo.");
         return;
       }
+      if (
+        etatPhotoRecette(recette, cle) === "site" &&
+        !window.confirm("Remplacer la photo déjà en ligne pour cette recette ?")
+      ) {
+        return;
+      }
       boutonInserer.disabled = true;
       boutonInserer.textContent = "Envoi…";
       afficherStatut("Envoi de la photo vers GitHub…", "info");
       try {
         await envoyerPhotoGithub(photoCourante);
+        if (promesseBrouillon) await promesseBrouillon.catch(() => {});
         await supprimerPhotoAttente(cle).catch(() => {});
+        ecrireMarqueurPhoto(cle, "envoyee");
         oublierApercu();
+        majPastille("attente");
+        majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
         afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
       } catch (erreur) {
         if (!navigator.onLine || erreur instanceof TypeError) {
           try {
-            await enregistrerPhotoAttente(photoCourante);
+            if (promesseBrouillon) await promesseBrouillon.catch(() => {});
+            if (photoCourante) {
+              photoCourante.statut = "attente";
+              await enregistrerPhotoAttente(photoCourante);
+            }
             oublierApercu();
-            afficherStatut("Photo en attente d'envoi : elle partira dès le retour du réseau.", "attente");
+            majPastille("attente");
+            majLibelleCamera("Photo en attente d'envoi — reprendre une photo");
+            afficherStatut(
+              "Photo en attente d'envoi : elle partira dès le retour du réseau.",
+              "attente",
+            );
             return;
           } catch (stockageErreur) {
             afficherStatut(stockageErreur.message || "Stockage local indisponible.", "erreur");
@@ -924,15 +1035,24 @@
     const surPhotoEnvoyee = (evenement) => {
       if (evenement.detail?.cle !== cle) return;
       oublierApercu();
+      majPastille("attente");
+      majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
       afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
     };
     document.addEventListener("menus-photo-envoyee", surPhotoEnvoyee);
 
     lirePhotoAttente(cle)
       .then((photo) => {
-        if (!photo || !photo.blob) return;
+        if (!photo || !photo.blob || photoCourante) return;
         afficherApercu(photo.blob);
-        afficherStatut("Photo en attente d'envoi. Clique sur « Insérer dans les recettes ».", "attente");
+        const enAttente = photo.statut === "attente";
+        majPastille("attente");
+        afficherStatut(
+          enAttente
+            ? "Photo en attente d'envoi : elle partira dès le retour du réseau."
+            : "Photo prise : à insérer dans les recettes.",
+          enAttente ? "attente" : "info",
+        );
       })
       .catch(() => {});
 
@@ -1508,9 +1628,10 @@
         </header>
         <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
           <div class="photo-recette-ligne">
-            <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}</button>
-            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false">Mode cuisine</button>
+            <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}<span class="photo-pastille" id="photo-pastille" hidden aria-hidden="true"></span></button>
+            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false"><span class="btn-mode-cuisine-icone">${SVG_MODE_CUISINE}</span><span class="btn-mode-cuisine-texte">Mode cuisine</span></button>
           </div>
+          <p class="cuisine-ecran" id="cuisine-ecran" hidden></p>
           <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
             <img id="photo-image" alt="Aperçu de la photo">
@@ -1531,7 +1652,6 @@
                 </div>`
               : '<p class="cuisine-note">Les portions ne peuvent pas être ajustées pour cette recette.</p>'
           }
-          <p class="cuisine-ecran" id="cuisine-ecran" hidden></p>
         </section>
         <div class="recette-contenu" id="recette-contenu"></div>
       </div>`;
@@ -1558,7 +1678,10 @@
     const majBoutonMode = () => {
       if (!boutonMode) return;
       boutonMode.setAttribute("aria-pressed", modeCuisine ? "true" : "false");
-      boutonMode.textContent = modeCuisine ? "Quitter le mode cuisine" : "Mode cuisine";
+      const libelle = boutonMode.querySelector(".btn-mode-cuisine-texte");
+      const texte = modeCuisine ? "Quitter le mode cuisine" : "Mode cuisine";
+      if (libelle) libelle.textContent = texte;
+      else boutonMode.textContent = texte;
       boutonMode.classList.toggle("actif", modeCuisine);
     };
 

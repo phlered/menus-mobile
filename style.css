@@ -682,14 +682,16 @@ button.plat:active {
 .photo-recette-ligne {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
 }
 
 .photo-bouton {
+  position: relative;
   display: grid;
   place-items: center;
+  flex: none;
   width: 46px;
   height: 46px;
   padding: 0;
@@ -707,6 +709,38 @@ button.plat:active {
 
 .photo-bouton:active {
   filter: brightness(0.94);
+}
+
+.photo-pastille {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 17px;
+  height: 17px;
+  border: 2px solid #1b1230;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 2px 6px rgba(2, 0, 10, 0.45);
+}
+
+.photo-pastille[hidden] {
+  display: none;
+}
+
+.photo-pastille.site {
+  background: #4ade80;
+}
+
+.photo-pastille.site::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 3px;
+  height: 6px;
+  border: solid #0b2214;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .photo-apercu {
@@ -983,7 +1017,7 @@ button.plat:active {
 }
 
 .cuisine-ecran {
-  margin: 0;
+  margin: 10px 0 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
@@ -994,22 +1028,46 @@ button.plat:active {
 }
 
 .btn-mode-cuisine {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   flex: 0 1 auto;
-  min-height: 38px;
-  padding: 7px 12px;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 15px;
   border: 1px solid var(--border-strong);
-  border-radius: 11px;
+  border-radius: 14px;
   background: rgba(196, 174, 255, 0.1);
   color: var(--text-doux);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.btn-mode-cuisine-icone {
+  display: inline-flex;
+  flex: none;
+}
+
+.btn-mode-cuisine svg {
+  width: 19px;
+  height: 19px;
 }
 
 .btn-mode-cuisine.actif {
   border-color: var(--accent);
   background: rgba(242, 157, 75, 0.16);
   color: var(--accent-fort);
+}
+
+.btn-mode-cuisine:active {
+  background: rgba(196, 174, 255, 0.18);
+}
+
+.btn-mode-cuisine.actif:active {
+  background: rgba(242, 157, 75, 0.24);
 }
 
 .cuisine-note {
