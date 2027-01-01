@@ -786,7 +786,18 @@
         </header>
         <section class="reglages-section" aria-labelledby="reglages-github-titre">
           <h3 id="reglages-github-titre">GitHub — photos</h3>
-          <p class="reglages-note">Jeton GitHub fine-grained limité au dépôt <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong> avec le droit <strong>Contents: Read and write</strong>. Il reste stocké sur cet iPhone et n'est jamais publié.</p>
+          <p class="reglages-note">Les photos prises depuis l'iPhone ne sont pas envoyées directement sur le site public des recettes. Elles passent d'abord par un espace privé réservé aux photos, <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong>, sur GitHub. Menus sur le Mac vient ensuite les y chercher pour les ajouter au site.</p>
+          <p class="reglages-note">Cela garde les photos privées jusqu'à leur publication et permet à l'iPhone de les envoyer même quand le Mac est éteint.</p>
+          <p class="reglages-note">Pour autoriser cet envoi, l'app a besoin d'un <strong>jeton GitHub</strong> : un mot de passe technique, limité à ce seul dépôt de photos et révocable à tout moment. Il reste stocké sur cet iPhone et n'est jamais publié.</p>
+          <details class="reglages-details-jeton">
+            <summary>Comment créer le jeton ?</summary>
+            <ol>
+              <li>Sur github.com : <strong>Settings → Developer settings → Personal access tokens → Fine-grained tokens</strong>.</li>
+              <li>Créer un jeton limité au seul dépôt <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong>.</li>
+              <li>Dans <strong>Repository permissions</strong>, autoriser <strong>Contents</strong> en <strong>Read and write</strong>.</li>
+              <li>Copier le jeton, puis le coller dans le champ ci-dessous.</li>
+            </ol>
+          </details>
           <label class="reglages-champ">
             <span>Jeton GitHub</span>
             <input type="password" id="reglages-token" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
