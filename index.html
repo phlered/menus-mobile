@@ -24,6 +24,16 @@
     </div>
   </div>
   <div id="minuteurs-flottants" class="minuteurs-flottants" role="region" aria-label="Minuteurs" hidden></div>
+  <div id="alerte-minuteur" class="alerte-minuteur" role="alert" aria-live="assertive" hidden>
+    <span class="alerte-minuteur-icone" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="13" r="8"></circle>
+        <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.2 5.8l1.4-1.4"></path>
+      </svg>
+    </span>
+    <span class="alerte-minuteur-texte" id="alerte-minuteur-texte"></span>
+    <button type="button" class="alerte-minuteur-arreter" id="alerte-minuteur-arreter">Arrêter la sonnerie</button>
+  </div>
   <script src="app.js" defer></script>
 </body>
 </html>

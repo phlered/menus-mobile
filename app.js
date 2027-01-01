@@ -20,6 +20,8 @@
   const MINUTEUR_SEUIL_SECONDES = 180;
   const MINUTEUR_PAS_COURT = 30;
   const MINUTEUR_PAS_LONG = 60;
+  const MINUTEUR_ALARME_DUREE_MS = 5 * 60 * 1000;
+  const MINUTEUR_ALARME_INTERVALLE_MS = 2200;
   const UNITES_PLURIEL = Object.freeze({
     tranche: "tranches",
     gousse: "gousses",
@@ -68,6 +70,8 @@
   let modeCuisineGlobal = false;
   let minuteurToastMode = null;
   let minuteurToastModeTimer = null;
+  let intervalSonnerie = null;
+  let prochaineSonnerie = 0;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -862,8 +866,9 @@
             <ul>
               <li>Des boutons ⏱ apparaissent dans les étapes de <strong>Préparation</strong> lorsqu’une durée de 3 minutes ou plus est détectée. Pour une plage (« 10 à 15 min »), le minuteur démarre sur la durée basse (10 min).</li>
               <li>Toucher un bouton ⏱ démarre le minuteur ; il reste actif si on quitte la recette.</li>
-              <li>Le bandeau collé au bas de l’écran présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte compacte affiche uniquement la recette/tâche et le temps restant.</li>
+              <li>Le bandeau en bas de l’écran présente les minuteurs côte à côte, classés par temps restant croissant (le plus court en premier) : balayer horizontalement pour les voir tous. Chaque carte compacte affiche uniquement la recette/tâche et le temps restant.</li>
               <li>Toucher une carte ouvre le minuteur en grand : grands boutons − / +, Pause / Reprendre et Fermer le minuteur. Toucher à côté referme la fenêtre sans arrêter le minuteur ; Fermer le minuteur l’arrête et le retire.</li>
+              <li>À la fin d’un minuteur, une sonnerie boucle jusqu’à « Arrêter la sonnerie » ou 5 minutes maximum. Un bandeau d’alerte en haut de l’écran et un halo clignotant autour de la fenêtre signalent la fin, même si le son est faible ou coupé.</li>
               <li>Quand aucun minuteur n’existe, un bouton rond avec une icône de minuteur permet d’en créer un. Quand des minuteurs existent, le bandeau commence par un bouton + pour ajouter un minuteur personnalisé (libellé/tâche et durée).</li>
               <li>Les minuteurs sont conservés si l’app est rechargée et l’écran reste allumé tant qu’un minuteur tourne. iOS peut suspendre le son d’un minuteur si l’app est verrouillée ou en arrière-plan.</li>
             </ul>
@@ -1087,22 +1092,34 @@
         .map((item) => {
           const t = { ...item, duree: Number(item.duree), restant: Number(item.restant) || 0 };
           if (!t.texte) t.texte = t.tache || "Minuteur";
+          if (!Number.isFinite(t.alarmeJusquA)) t.alarmeJusquA = null;
+          if (typeof t.sonnerieArretee !== "boolean") t.sonnerieArretee = true;
           if (t.statut === "actif") {
             if (!Number.isFinite(t.deadline) || t.deadline <= maintenant) {
+              const fin = (Number.isFinite(t.deadline) ? t.deadline : maintenant) + MINUTEUR_ALARME_DUREE_MS;
               t.statut = "termine";
               t.restant = 0;
               t.deadline = null;
               t.alerteJouee = true;
+              t.alarmeJusquA = fin;
+              t.sonnerieArretee = fin <= maintenant;
+            } else {
+              t.alarmeJusquA = null;
+              t.sonnerieArretee = false;
             }
           } else if (t.statut === "pause") {
             if (!Number.isFinite(t.restant)) t.restant = t.duree;
+            t.alarmeJusquA = null;
+            t.sonnerieArretee = false;
           } else {
             t.statut = "termine";
             t.restant = 0;
             t.deadline = null;
+            if (!t.alarmeJusquA || t.alarmeJusquA <= maintenant) t.sonnerieArretee = true;
           }
           return t;
         });
+      trierMinuteurs();
     } catch (erreur) {
       minuteurs = [];
     }
@@ -1123,6 +1140,15 @@
     return t.duree < 600 ? MINUTEUR_PAS_COURT : MINUTEUR_PAS_LONG;
   }
 
+  function trierMinuteurs() {
+    minuteurs.sort((a, b) => {
+      const tempsA = tempsRestantMinuteur(a);
+      const tempsB = tempsRestantMinuteur(b);
+      if (tempsA !== tempsB) return tempsA - tempsB;
+      return (a.cree_le || 0) - (b.cree_le || 0);
+    });
+  }
+
   function preparerAudio() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1134,22 +1160,32 @@
     }
   }
 
-  function jouerAlerteMinuteur() {
+  function estSonnerieActive(t) {
+    return Boolean(
+      t &&
+        t.statut === "termine" &&
+        !t.sonnerieArretee &&
+        Number.isFinite(t.alarmeJusquA) &&
+        Date.now() < t.alarmeJusquA,
+    );
+  }
+
+  function jouerMotifSonnerie() {
     preparerAudio();
     try {
       if (contexteAudio) {
         const depart = contexteAudio.currentTime;
-        for (let i = 0; i < 3; i += 1) {
+        for (let i = 0; i < 4; i += 1) {
           const oscillateur = contexteAudio.createOscillator();
           const gain = contexteAudio.createGain();
-          oscillateur.type = "sine";
-          oscillateur.frequency.value = 880;
-          gain.gain.setValueAtTime(0.0001, depart + i * 0.35);
-          gain.gain.exponentialRampToValueAtTime(0.25, depart + i * 0.35 + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, depart + i * 0.35 + 0.26);
+          oscillateur.type = i % 2 === 0 ? "square" : "triangle";
+          oscillateur.frequency.value = i % 2 === 0 ? 880 : 1175;
+          gain.gain.setValueAtTime(0.0001, depart + i * 0.28);
+          gain.gain.exponentialRampToValueAtTime(0.45, depart + i * 0.28 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, depart + i * 0.28 + 0.22);
           oscillateur.connect(gain).connect(contexteAudio.destination);
-          oscillateur.start(depart + i * 0.35);
-          oscillateur.stop(depart + i * 0.35 + 0.28);
+          oscillateur.start(depart + i * 0.28);
+          oscillateur.stop(depart + i * 0.28 + 0.25);
         }
       }
     } catch (erreur) {
@@ -1157,11 +1193,118 @@
     }
     if (navigator.vibrate) {
       try {
-        navigator.vibrate([200, 100, 200]);
+        navigator.vibrate([400, 150, 400]);
       } catch (erreur) {
         /* vibration indisponible */
       }
     }
+  }
+
+  function arreterBoucleSonnerie() {
+    if (intervalSonnerie) {
+      clearInterval(intervalSonnerie);
+      intervalSonnerie = null;
+    }
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate(0);
+      } catch (erreur) {
+        /* vibration indisponible */
+      }
+    }
+  }
+
+  function majAlerteGlobal(actives = null) {
+    const alerte = document.getElementById("alerte-minuteur");
+    if (!alerte) return;
+    const liste = actives || minuteurs.filter(estSonnerieActive);
+    if (!liste.length) {
+      alerte.hidden = true;
+      return;
+    }
+    const texte = document.getElementById("alerte-minuteur-texte");
+    if (texte) {
+      texte.textContent =
+        liste.length === 1
+          ? `Minuteur terminé : ${liste[0].texte || liste[0].tache || "Minuteur"}`
+          : `${liste.length} minuteurs terminés`;
+    }
+    alerte.hidden = false;
+  }
+
+  function majSonnerieMinuteurs() {
+    const actives = minuteurs.filter(estSonnerieActive);
+    if (!actives.length) {
+      arreterBoucleSonnerie();
+      document.body.classList.remove("alarme-minuteur-active");
+      majAlerteGlobal([]);
+      return;
+    }
+    document.body.classList.add("alarme-minuteur-active");
+    majAlerteGlobal(actives);
+    if (!intervalSonnerie) {
+      jouerMotifSonnerie();
+      prochaineSonnerie = Date.now() + MINUTEUR_ALARME_INTERVALLE_MS;
+      intervalSonnerie = setInterval(sonnerieTick, 500);
+    }
+  }
+
+  function sonnerieTick() {
+    const maintenant = Date.now();
+    let change = false;
+    for (const t of minuteurs) {
+      if (
+        t.statut === "termine" &&
+        !t.sonnerieArretee &&
+        t.alarmeJusquA &&
+        maintenant >= t.alarmeJusquA
+      ) {
+        t.sonnerieArretee = true;
+        change = true;
+      }
+    }
+    const actives = minuteurs.filter(estSonnerieActive);
+    if (!actives.length) {
+      if (change) {
+        sauvegarderMinuteurs();
+        rendreBanniereMinuteurs();
+        if (minuteurDetailId) rendreDetailMinuteur();
+      }
+      arreterBoucleSonnerie();
+      document.body.classList.remove("alarme-minuteur-active");
+      majAlerteGlobal([]);
+      return;
+    }
+    if (change) {
+      sauvegarderMinuteurs();
+      rendreBanniereMinuteurs();
+      if (minuteurDetailId) rendreDetailMinuteur();
+    }
+    majAlerteGlobal(actives);
+    if (maintenant >= prochaineSonnerie) {
+      jouerMotifSonnerie();
+      prochaineSonnerie = maintenant + MINUTEUR_ALARME_INTERVALLE_MS;
+    }
+  }
+
+  function arreterSonnerieMinuteurs() {
+    let change = false;
+    for (const t of minuteurs) {
+      if (estSonnerieActive(t)) {
+        t.sonnerieArretee = true;
+        change = true;
+      }
+    }
+    if (!change) {
+      majSonnerieMinuteurs();
+      return;
+    }
+    sauvegarderMinuteurs();
+    arreterBoucleSonnerie();
+    document.body.classList.remove("alarme-minuteur-active");
+    majAlerteGlobal([]);
+    rendreBanniereMinuteurs();
+    if (minuteurDetailId) rendreDetailMinuteur();
   }
 
   function texteTempsMinuteur(t) {
@@ -1171,7 +1314,7 @@
   function htmlCarteMinuteur(t) {
     const label = t.texte || t.tache || "Minuteur";
     const termine = t.statut === "termine";
-    const classes = `minuteur-carte${termine ? " termine" : ""}${t.statut === "pause" ? " pause" : ""}`;
+    const classes = `minuteur-carte${termine ? " termine" : ""}${t.statut === "pause" ? " pause" : ""}${t.statut === "actif" ? " actif" : ""}`;
     return `<button type="button" class="${classes}" data-id="${echapperHtml(t.id)}" aria-label="${echapperHtml(label)} — ${echapperHtml(texteTempsMinuteur(t))}" title="${echapperHtml(label)}">
       <span class="minuteur-tache">${echapperHtml(label)}</span>
       <span class="minuteur-temps">${echapperHtml(texteTempsMinuteur(t))}</span>
@@ -1227,12 +1370,16 @@
           <button type="button" class="minuteur-grand-btn minuteur-grand-pause" data-detail-action="pause" aria-label="${pauseLabel}">${pauseTexte}</button>
           <button type="button" class="minuteur-grand-btn" data-detail-action="plus" aria-label="Ajouter du temps">+</button>
         </div>`;
+    const arreterSonnerie = estSonnerieActive(t)
+      ? '<button type="button" class="minuteur-detail-stop" data-detail-action="arreter-sonnerie">Arrêter la sonnerie</button>'
+      : "";
     overlay.innerHTML = `
       <div class="minuteur-detail-fond" data-fermer-detail="1"></div>
       <div class="minuteur-detail-panneau" role="document">
         <p class="minuteur-detail-tache">${echapperHtml(label)}</p>
         <div class="minuteur-detail-temps" id="minuteur-detail-temps">${echapperHtml(texteTempsMinuteur(t))}</div>
         ${controles}
+        ${arreterSonnerie}
         <button type="button" class="minuteur-detail-fermer" data-detail-action="fermer">×&nbsp; Fermer le minuteur</button>
       </div>`;
     if (focusAction) {
@@ -1269,6 +1416,10 @@
       const action = bouton.getAttribute("data-detail-action");
       if (action === "fermer") {
         fermerMinuteur(minuteurDetailId);
+        return;
+      }
+      if (action === "arreter-sonnerie") {
+        arreterSonnerieMinuteurs();
         return;
       }
       if (action === "pause") {
@@ -1416,6 +1567,8 @@
         t.statut = "termine";
         t.restant = 0;
         t.deadline = null;
+        t.alarmeJusquA = maintenant + MINUTEUR_ALARME_DUREE_MS;
+        t.sonnerieArretee = false;
         if (!t.alerteJouee) {
           t.alerteJouee = true;
           termine = true;
@@ -1423,12 +1576,13 @@
       }
     }
     if (termine) {
+      trierMinuteurs();
       sauvegarderMinuteurs();
       rendreBanniereMinuteurs();
       if (minuteurDetailId) rendreDetailMinuteur();
       majIntervalleMinuteurs();
       majVeilleMinuteurs();
-      jouerAlerteMinuteur();
+      majSonnerieMinuteurs();
       return;
     }
     for (const t of minuteurs) {
@@ -1449,7 +1603,7 @@
     preparerAudio();
     const recetteTitre = recette.title || bouton.dataset.recetteId || "Recette";
     const tache = bouton.dataset.tache || "Étape";
-    minuteurs.unshift({
+    minuteurs.push({
       id,
       kind: "etape",
       texte: `${recetteTitre} · ${tache}`,
@@ -1461,7 +1615,10 @@
       deadline: Date.now() + secondes * 1000,
       cree_le: Date.now(),
       alerteJouee: false,
+      alarmeJusquA: null,
+      sonnerieArretee: false,
     });
+    trierMinuteurs();
     sauvegarderMinuteurs();
     rendreBanniereMinuteurs({ reinitialiserScroll: true });
     majIntervalleMinuteurs();
@@ -1475,6 +1632,7 @@
     rendreBanniereMinuteurs();
     majIntervalleMinuteurs();
     majVeilleMinuteurs();
+    majSonnerieMinuteurs();
   }
 
   function basculerPauseMinuteur(id) {
@@ -1489,6 +1647,7 @@
       t.deadline = Date.now() + Math.max(0, t.restant) * 1000;
       t.statut = "actif";
     }
+    trierMinuteurs();
     sauvegarderMinuteurs();
     rendreBanniereMinuteurs();
     if (minuteurDetailId === id) rendreDetailMinuteur();
@@ -1507,8 +1666,9 @@
     } else {
       t.restant = Math.max(30, (t.restant || 0) + delta);
     }
+    trierMinuteurs();
     sauvegarderMinuteurs();
-    majCarteMinuteur(t);
+    rendreBanniereMinuteurs();
     if (minuteurDetailId === id) {
       const detailTemps = document.getElementById("minuteur-detail-temps");
       if (detailTemps) detailTemps.textContent = texteTempsMinuteur(t);
@@ -1587,7 +1747,7 @@
       const libelle = String(overlay.querySelector("#minuteur-libelle")?.value || "").trim() || "Minuteur personnalisé";
       preparerAudio();
       const id = `perso:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-      minuteurs.unshift({
+      minuteurs.push({
         id,
         kind: "personnalise",
         texte: libelle,
@@ -1599,7 +1759,10 @@
         deadline: Date.now() + total * 1000,
         cree_le: Date.now(),
         alerteJouee: false,
+        alarmeJusquA: null,
+        sonnerieArretee: false,
       });
+      trierMinuteurs();
       sauvegarderMinuteurs();
       fermer();
       rendreBanniereMinuteurs({ reinitialiserScroll: true });
@@ -1702,10 +1865,12 @@
       }
       ouvrirDetailMinuteur(carte.dataset.id);
     });
+    document.getElementById("alerte-minuteur-arreter")?.addEventListener("click", arreterSonnerieMinuteurs);
     chargerMinuteursStockes();
     rendreBanniereMinuteurs();
     majIntervalleMinuteurs();
     majVeilleMinuteurs();
+    majSonnerieMinuteurs();
     document.addEventListener("pointerdown", preparerAudio, { passive: true });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
@@ -1719,6 +1884,7 @@
           });
         }
         majVeilleMinuteurs();
+        majSonnerieMinuteurs();
       }
     });
   }
@@ -1730,9 +1896,9 @@
     const source = recette.source || String(recetteId).split(":")[0];
     const slug = recette.slug || String(recetteId).split(":")[1];
     const cle = clePhoto(source, slug);
-    const boutonPrendre = section.querySelector("#photo-prendre");
-    const pastille = section.querySelector("#photo-pastille");
-    const champFichier = section.querySelector("#photo-fichier");
+    const boutonPrendre = overlay.querySelector("#photo-prendre");
+    const pastille = overlay.querySelector("#photo-pastille");
+    const champFichier = overlay.querySelector("#photo-fichier");
     const apercu = section.querySelector("#photo-apercu");
     const imageApercu = section.querySelector("#photo-image");
     const boutonInserer = section.querySelector("#photo-inserer");
@@ -1741,11 +1907,19 @@
     let urlApercu = null;
     let promesseBrouillon = null;
 
+    const majVisibiliteSection = () => {
+      if (!section) return;
+      const apercuVisible = Boolean(apercu && !apercu.hidden);
+      const statutVisible = Boolean(statut && !statut.hidden && statut.textContent.trim());
+      section.hidden = !apercuVisible && !statutVisible;
+    };
+
     const afficherStatut = (texte, type = "info") => {
       if (!statut) return;
       statut.textContent = texte || "";
       statut.dataset.type = type;
       statut.hidden = !texte;
+      majVisibiliteSection();
     };
 
     const majPastille = (classe) => {
@@ -1784,6 +1958,7 @@
         boutonInserer.disabled = false;
         boutonInserer.textContent = "Insérer dans les recettes";
       }
+      majVisibiliteSection();
     };
 
     const afficherApercu = (blob) => {
@@ -1805,6 +1980,7 @@
         boutonInserer.textContent = "Insérer dans les recettes";
       }
       majLibelleCamera("Reprendre la photo");
+      majVisibiliteSection();
     };
 
     afficherEtatSansApercu(etatPhotoRecette(recette, cle));
@@ -2467,17 +2643,16 @@
 
     overlay.innerHTML = `
       <div class="recette-interieur">
-        <button type="button" class="recette-retour" id="recette-retour">‹ Retour au menu</button>
         <header class="recette-entete">
-          <div class="recette-source">${badges.join("")}</div>
-          <h1 class="recette-titre" id="recette-titre">${echapperHtml(recette.title)}</h1>
-          <p class="recette-meta">${echapperHtml(base)}${tags ? ` · ${echapperHtml(tags)}` : ""}</p>
-        </header>
-        <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
-          <div class="photo-recette-ligne">
-            <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}<span class="photo-pastille" id="photo-pastille" hidden aria-hidden="true"></span></button>
+          <div class="recette-entete-texte">
+            <div class="recette-source">${badges.join("")}</div>
+            <h1 class="recette-titre" id="recette-titre" tabindex="-1">${echapperHtml(recette.title)}</h1>
+            <p class="recette-meta">${echapperHtml(base)}${tags ? ` · ${echapperHtml(tags)}` : ""}</p>
           </div>
-          <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
+          <button type="button" class="photo-bouton photo-bouton-entete" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}<span class="photo-pastille" id="photo-pastille" hidden aria-hidden="true"></span></button>
+        </header>
+        <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
+        <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
             <img id="photo-image" alt="Aperçu de la photo">
             <button type="button" class="lien-discret" id="photo-inserer">Insérer dans les recettes</button>
@@ -2607,10 +2782,9 @@
     overlay.addEventListener("touchend", surToucheBordFin, { passive: true });
     overlay.addEventListener("touchcancel", surToucheBordAnnule, { passive: true });
     document.addEventListener("keydown", surTouche);
-    document.getElementById("recette-retour").addEventListener("click", fermer);
     fermerRecetteActive = fermer;
     rendreBanniereMinuteurs();
-    overlay.querySelector("#recette-retour")?.focus();
+    document.getElementById("recette-titre")?.focus({ preventScroll: true });
     rendreContenu();
     nettoyerPhoto = configurerPhotoRecette(overlay, recette, recetteId);
   }
