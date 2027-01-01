@@ -16,6 +16,10 @@
   const PHOTO_MAX_DIMENSION = 1600;
   const PHOTO_QUALITE = 0.82;
   const PHOTO_DEPOT_DEFAUT = { proprietaire: "phlered", nom: "menus-photos", dossier: "pending" };
+  const MINUTEURS_STOCKAGE = "menusMobile.minuteurs";
+  const MINUTEUR_SEUIL_SECONDES = 180;
+  const MINUTEUR_PAS_COURT = 30;
+  const MINUTEUR_PAS_LONG = 60;
   const UNITES_PLURIEL = Object.freeze({
     tranche: "tranches",
     gousse: "gousses",
@@ -52,6 +56,11 @@
   const ELISION = new Set("aeiouyàâäéèêëîïôöùûüœæ");
   let sentinelleEcran = null;
   let demandeEcran = null;
+  const raisonsVeille = new Set();
+  let minuteurs = [];
+  let minuteursInitialises = false;
+  let intervalMinuteurs = null;
+  let contexteAudio = null;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -70,6 +79,7 @@
   const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
   const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.2a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.8 1.2-1.8 2.5"></path><path d="M12 16.7h.01"></path></svg>`;
   const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"></rect><rect x="8.8" y="5.2" width="6.4" height="12.2" rx="1.1" fill="currentColor" stroke="none" opacity="0.82"></rect><path d="M10.5 19.1h3"></path></svg>`;
+  const SVG_MINUTEUR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.2 5.8l1.4-1.4"></path></svg>`;
 
   function echapperHtml(valeur) {
     return String(valeur ?? "")
@@ -453,6 +463,18 @@
     }
   }
 
+  async function demanderVeille(raison) {
+    raisonsVeille.add(raison);
+    const ok = await activerEcranAllume();
+    if (!ok) raisonsVeille.delete(raison);
+    return ok;
+  }
+
+  async function relacherVeille(raison) {
+    raisonsVeille.delete(raison);
+    if (raisonsVeille.size === 0) await libererEcranAllume();
+  }
+
   function htmlMarque() {
     return `<div class="brand"><span class="brand-mark">${SVG_MARQUE}</span><span>Menus</span></div>`;
   }
@@ -828,6 +850,17 @@
             </ul>
           </details>
           <details>
+            <summary>Minuteurs de recette</summary>
+            <ul>
+              <li>Des boutons ⏱ apparaissent dans les étapes de <strong>Préparation</strong> lorsqu’une durée de 3 minutes ou plus est détectée. Pour une plage (« 10 à 15 min »), le minuteur démarre sur la durée basse (10 min).</li>
+              <li>Toucher un bouton ⏱ démarre le minuteur ; il reste actif si on quitte la recette.</li>
+              <li>Le bandeau flottant en bas présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte affiche la recette et la tâche concernée.</li>
+              <li>Sur chaque carte : − / + pour ajuster, ⏸ / ▶ pour mettre en pause ou reprendre, × pour fermer le minuteur.</li>
+              <li>Quand aucun minuteur n’existe, un bouton rond avec une icône de minuteur permet d’en créer un. Quand des minuteurs existent, le bandeau commence par un bouton + pour ajouter un minuteur personnalisé (libellé/tâche et durée).</li>
+              <li>Les minuteurs sont conservés si l’app est rechargée et l’écran reste allumé tant qu’un minuteur tourne. iOS peut suspendre le son d’un minuteur si l’app est verrouillée ou en arrière-plan.</li>
+            </ul>
+          </details>
+          <details>
             <summary>Photos des recettes</summary>
             <ul>
               <li>Sur une recette d’un menu planifié, l’icône appareil photo prend une photo, l’affiche en aperçu puis le bouton <strong>Insérer dans les recettes</strong> l’envoie vers le dépôt privé GitHub.</li>
@@ -919,6 +952,569 @@
     };
     document.addEventListener("keydown", surToucheReglages);
     overlay.querySelector("#reglages-fermer")?.focus();
+  }
+
+  function secondesDepuisUnite(valeur, unite) {
+    const nombre = Number(String(valeur ?? "").replace(",", "."));
+    if (!Number.isFinite(nombre)) return 0;
+    const u = String(unite || "").toLowerCase();
+    if (u.startsWith("h")) return nombre * 3600;
+    if (u.startsWith("min")) return nombre * 60;
+    return nombre;
+  }
+
+  function analyserDureesTexte(texte) {
+    const uh = "(?:heures?|h)";
+    const ums = "(?:minutes?|min|secondes?|sec|s)";
+    const cUms = `(${ums}\\b)`;
+    const regexes = [
+      new RegExp(
+        `(\\d+(?:[.,]\\d+)?)\\s*${uh}\\b(?:\\s*(\\d{1,2}))?\\s*(?:à|ou|[-–—])\\s*(\\d+(?:[.,]\\d+)?)\\s*${uh}\\b(?:\\s*(\\d{1,2}))?`,
+        "gi",
+      ),
+      new RegExp(
+        `(\\d+(?:[.,]\\d+)?)\\s*${cUms}\\s*(?:à|ou|[-–—])\\s*(\\d+(?:[.,]\\d+)?)\\s*${cUms}`,
+        "gi",
+      ),
+      new RegExp(
+        `(\\d+(?:[.,]\\d+)?)\\s*(?:à|ou|[-–—])\\s*(\\d+(?:[.,]\\d+)?)\\s*${cUms}`,
+        "gi",
+      ),
+      new RegExp(
+        `(\\d+(?:[.,]\\d+)?)\\s*${uh}\\b(?:\\s*(\\d{1,2})\\s*(?:min(?:utes?)?)?)?`,
+        "gi",
+      ),
+      new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*${cUms}`, "gi"),
+    ];
+    const resultats = [];
+    let position = 0;
+    while (position < texte.length) {
+      let meilleur = null;
+      for (let index = 0; index < regexes.length; index += 1) {
+        const regex = regexes[index];
+        regex.lastIndex = position;
+        const m = regex.exec(texte);
+        if (m && (!meilleur || m.index < meilleur.m.index)) {
+          meilleur = { m, index, regex };
+        }
+      }
+      if (!meilleur) break;
+      const { m, index, regex } = meilleur;
+      let secondes = 0;
+      if (index === 0) {
+        const h1 = secondesDepuisUnite(m[1], "h");
+        const min1 = Number(m[2] || 0) * 60;
+        secondes = h1 + min1;
+      } else if (index === 1) {
+        secondes = secondesDepuisUnite(m[1], m[2]);
+      } else if (index === 2) {
+        secondes = secondesDepuisUnite(m[1], m[3]);
+      } else if (index === 3) {
+        secondes = secondesDepuisUnite(m[1], "h") + Number(m[2] || 0) * 60;
+      } else {
+        secondes = secondesDepuisUnite(m[1], m[2]);
+      }
+      if (Number.isFinite(secondes) && secondes >= MINUTEUR_SEUIL_SECONDES) {
+        resultats.push({
+          secondes: Math.round(secondes),
+          index: m.index,
+          avant: texte.slice(0, m.index),
+        });
+      }
+      position = Math.max(regex.lastIndex || m.index + 1, m.index + 1);
+    }
+    return resultats;
+  }
+
+  function formaterDureeMinuteur(secondes) {
+    const total = Math.max(0, Math.round(secondes));
+    const heures = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    if (heures > 0) {
+      if (minutes > 0) return `${heures} h ${String(minutes).padStart(2, "0")}`;
+      return `${heures} h`;
+    }
+    if (minutes > 0) {
+      if (sec > 0) return `${minutes} min ${String(sec).padStart(2, "0")} s`;
+      return `${minutes} min`;
+    }
+    return `${sec} s`;
+  }
+
+  function formaterCompteRebours(secondes) {
+    const total = Math.max(0, Math.ceil(secondes));
+    const heures = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    if (heures > 0) {
+      return `${heures}:${String(minutes).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+    }
+    return `${String(minutes).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  }
+
+  function extraireTacheEtape(texte, index, numeroEtape) {
+    let avant = String(texte || "")
+      .slice(0, index)
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^[\s\d.)-]+/, "");
+    if (!avant) return `Étape ${numeroEtape}`;
+    if (avant.length > 64) {
+      avant = `${avant.slice(0, 64).replace(/\s+\S*$/, "")}…`;
+    }
+    return avant;
+  }
+
+  function chargerMinuteursStockes() {
+    minuteurs = [];
+    const brut = lireStockage(MINUTEURS_STOCKAGE);
+    if (!brut) return;
+    try {
+      const liste = JSON.parse(brut);
+      if (!Array.isArray(liste)) return;
+      const maintenant = Date.now();
+      minuteurs = liste
+        .filter((item) => item && typeof item.id === "string" && Number.isFinite(Number(item.duree)))
+        .map((item) => {
+          const t = { ...item, duree: Number(item.duree), restant: Number(item.restant) || 0 };
+          if (!t.texte) t.texte = t.tache || "Minuteur";
+          if (t.statut === "actif") {
+            if (!Number.isFinite(t.deadline) || t.deadline <= maintenant) {
+              t.statut = "termine";
+              t.restant = 0;
+              t.deadline = null;
+              t.alerteJouee = true;
+            }
+          } else if (t.statut === "pause") {
+            if (!Number.isFinite(t.restant)) t.restant = t.duree;
+          } else {
+            t.statut = "termine";
+            t.restant = 0;
+            t.deadline = null;
+          }
+          return t;
+        });
+    } catch (erreur) {
+      minuteurs = [];
+    }
+  }
+
+  function sauvegarderMinuteurs() {
+    ecrireStockage(MINUTEURS_STOCKAGE, JSON.stringify(minuteurs));
+  }
+
+  function tempsRestantMinuteur(t) {
+    if (t.statut === "actif") {
+      return Math.max(0, Math.ceil(((t.deadline || Date.now()) - Date.now()) / 1000));
+    }
+    return Math.max(0, Math.ceil(t.restant || 0));
+  }
+
+  function pasMinuteur(t) {
+    return t.duree < 600 ? MINUTEUR_PAS_COURT : MINUTEUR_PAS_LONG;
+  }
+
+  function preparerAudio() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!contexteAudio) contexteAudio = new AudioCtx();
+      if (contexteAudio.state === "suspended") contexteAudio.resume().catch(() => {});
+    } catch (erreur) {
+      /* audio indisponible */
+    }
+  }
+
+  function jouerAlerteMinuteur() {
+    preparerAudio();
+    try {
+      if (contexteAudio) {
+        const depart = contexteAudio.currentTime;
+        for (let i = 0; i < 3; i += 1) {
+          const oscillateur = contexteAudio.createOscillator();
+          const gain = contexteAudio.createGain();
+          oscillateur.type = "sine";
+          oscillateur.frequency.value = 880;
+          gain.gain.setValueAtTime(0.0001, depart + i * 0.35);
+          gain.gain.exponentialRampToValueAtTime(0.25, depart + i * 0.35 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, depart + i * 0.35 + 0.26);
+          oscillateur.connect(gain).connect(contexteAudio.destination);
+          oscillateur.start(depart + i * 0.35);
+          oscillateur.stop(depart + i * 0.35 + 0.28);
+        }
+      }
+    } catch (erreur) {
+      /* audio indisponible */
+    }
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate([200, 100, 200]);
+      } catch (erreur) {
+        /* vibration indisponible */
+      }
+    }
+  }
+
+  function htmlCarteMinuteur(t) {
+    const label = t.texte || t.tache || "Minuteur";
+    const termine = t.statut === "termine";
+    const fermer = `<button type="button" class="minuteur-btn minuteur-fermer" data-action="fermer" aria-label="Fermer le minuteur">×</button>`;
+    let controles;
+    if (termine) {
+      controles = `<span class="minuteur-temps">Terminé</span>${fermer}`;
+    } else {
+      const labelPause = t.statut === "actif" ? "Mettre en pause" : "Reprendre le minuteur";
+      const glyphePause = t.statut === "actif" ? "⏸" : "▶";
+      controles = `
+        <button type="button" class="minuteur-btn" data-action="moins" aria-label="Retirer du temps">−</button>
+        <span class="minuteur-temps">${formaterCompteRebours(tempsRestantMinuteur(t))}</span>
+        <button type="button" class="minuteur-btn" data-action="plus" aria-label="Ajouter du temps">+</button>
+        <button type="button" class="minuteur-btn" data-action="pause" aria-label="${labelPause}">${glyphePause}</button>
+        ${fermer}`;
+    }
+    return `<div class="minuteur-carte${termine ? " termine" : ""}" data-id="${echapperHtml(t.id)}">
+      <div class="minuteur-tache" title="${echapperHtml(label)}">${echapperHtml(label)}</div>
+      <div class="minuteur-controles">${controles}</div>
+    </div>`;
+  }
+
+  function majBoutonsInlineMinuteurs() {
+    document.querySelectorAll(".minuteur-inline").forEach((bouton) => {
+      const existe = minuteurs.some((t) => t.id === bouton.dataset.minuteurId);
+      bouton.disabled = existe;
+      bouton.classList.toggle("actif", existe);
+    });
+  }
+
+  function rendreBanniereMinuteurs({ reinitialiserScroll = false } = {}) {
+    const conteneur = document.getElementById("minuteurs-flottants");
+    if (!conteneur) return;
+    const ancienneListe = document.getElementById("minuteurs-liste");
+    const scroll = ancienneListe ? ancienneListe.scrollLeft : 0;
+    conteneur.hidden = false;
+    document.body.classList.add("minuteurs-visibles");
+    if (!minuteurs.length) {
+      conteneur.classList.add("vide");
+      conteneur.innerHTML = `<button type="button" class="minuteur-flottant" id="minuteur-flottant" aria-label="Ajouter un minuteur" title="Ajouter un minuteur">${SVG_MINUTEUR}</button>`;
+      majBoutonsInlineMinuteurs();
+      return;
+    }
+    conteneur.classList.remove("vide");
+    conteneur.innerHTML = `
+      <div class="minuteur-barre">
+        <button type="button" class="minuteur-ajouter" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
+        <div class="minuteurs-liste" id="minuteurs-liste">${minuteurs.map(htmlCarteMinuteur).join("")}</div>
+      </div>`;
+    const liste = document.getElementById("minuteurs-liste");
+    if (liste) liste.scrollLeft = reinitialiserScroll ? 0 : scroll;
+    majBoutonsInlineMinuteurs();
+  }
+
+  function elementTempsMinuteur(id) {
+    const cartes = Array.from(document.querySelectorAll(".minuteur-carte"));
+    const carte = cartes.find((element) => element.dataset.id === id);
+    return carte ? carte.querySelector(".minuteur-temps") : null;
+  }
+
+  function majIntervalleMinuteurs() {
+    const actif = minuteurs.some((t) => t.statut === "actif");
+    if (actif && !intervalMinuteurs) {
+      intervalMinuteurs = setInterval(rafraichirMinuteurs, 250);
+    } else if (!actif && intervalMinuteurs) {
+      clearInterval(intervalMinuteurs);
+      intervalMinuteurs = null;
+    }
+  }
+
+  function majVeilleMinuteurs() {
+    if (minuteurs.some((t) => t.statut === "actif")) demanderVeille("minuteurs");
+    else relacherVeille("minuteurs");
+  }
+
+  function rafraichirMinuteurs() {
+    const maintenant = Date.now();
+    let termine = false;
+    for (const t of minuteurs) {
+      if (t.statut === "actif" && t.deadline && maintenant >= t.deadline) {
+        t.statut = "termine";
+        t.restant = 0;
+        t.deadline = null;
+        if (!t.alerteJouee) {
+          t.alerteJouee = true;
+          termine = true;
+        }
+      }
+    }
+    if (termine) {
+      sauvegarderMinuteurs();
+      rendreBanniereMinuteurs();
+      majIntervalleMinuteurs();
+      majVeilleMinuteurs();
+      jouerAlerteMinuteur();
+      return;
+    }
+    for (const t of minuteurs) {
+      if (t.statut === "termine") continue;
+      const element = elementTempsMinuteur(t.id);
+      if (element) element.textContent = formaterCompteRebours(tempsRestantMinuteur(t));
+    }
+  }
+
+  function demarrerMinuteurEtape(bouton, recette) {
+    const id = bouton.dataset.minuteurId;
+    if (!id || minuteurs.some((t) => t.id === id)) return;
+    const secondes = Number(bouton.dataset.secondes);
+    if (!Number.isFinite(secondes) || secondes <= 0) return;
+    preparerAudio();
+    const recetteTitre = recette.title || bouton.dataset.recetteId || "Recette";
+    const tache = bouton.dataset.tache || "Étape";
+    minuteurs.unshift({
+      id,
+      kind: "etape",
+      texte: `${recetteTitre} · ${tache}`,
+      recette: recetteTitre,
+      tache,
+      duree: secondes,
+      restant: secondes,
+      statut: "actif",
+      deadline: Date.now() + secondes * 1000,
+      cree_le: Date.now(),
+      alerteJouee: false,
+    });
+    sauvegarderMinuteurs();
+    rendreBanniereMinuteurs({ reinitialiserScroll: true });
+    majIntervalleMinuteurs();
+    majVeilleMinuteurs();
+  }
+
+  function fermerMinuteur(id) {
+    minuteurs = minuteurs.filter((t) => t.id !== id);
+    sauvegarderMinuteurs();
+    rendreBanniereMinuteurs();
+    majIntervalleMinuteurs();
+    majVeilleMinuteurs();
+  }
+
+  function basculerPauseMinuteur(id) {
+    const t = minuteurs.find((item) => item.id === id);
+    if (!t || t.statut === "termine") return;
+    if (t.statut === "actif") {
+      t.restant = Math.max(0, Math.ceil((t.deadline - Date.now()) / 1000));
+      t.deadline = null;
+      t.statut = "pause";
+    } else {
+      preparerAudio();
+      t.deadline = Date.now() + Math.max(0, t.restant) * 1000;
+      t.statut = "actif";
+    }
+    sauvegarderMinuteurs();
+    rendreBanniereMinuteurs();
+    majIntervalleMinuteurs();
+    majVeilleMinuteurs();
+  }
+
+  function ajusterMinuteur(id, delta) {
+    const t = minuteurs.find((item) => item.id === id);
+    if (!t || t.statut === "termine") return;
+    if (t.statut === "actif") {
+      const restant = Math.max(0, (t.deadline - Date.now()) / 1000);
+      const nouveau = Math.max(30, restant + delta);
+      t.deadline = Date.now() + nouveau * 1000;
+      t.restant = Math.ceil(nouveau);
+    } else {
+      t.restant = Math.max(30, (t.restant || 0) + delta);
+    }
+    sauvegarderMinuteurs();
+    const element = elementTempsMinuteur(id);
+    if (element) element.textContent = formaterCompteRebours(tempsRestantMinuteur(t));
+  }
+
+  function fermerCreationMinuteur() {
+    const overlay = document.getElementById("minuteur-creation-overlay");
+    if (!overlay) return;
+    overlay.remove();
+    if (surToucheMinuteur) document.removeEventListener("keydown", surToucheMinuteur);
+    surToucheMinuteur = null;
+    document.body.style.overflow = document.getElementById("recette-overlay") ? "hidden" : "";
+  }
+
+  let surToucheMinuteur = null;
+
+  function ouvrirCreationMinuteur() {
+    if (document.getElementById("minuteur-creation-overlay")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "minuteur-creation-overlay";
+    overlay.className = "minuteur-creation-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "minuteur-creation-titre");
+    overlay.innerHTML = `
+      <div class="minuteur-creation-fond" data-fermer="minuteur-creation"></div>
+      <form class="minuteur-creation-panneau" id="minuteur-creation-form">
+        <header class="minuteur-creation-entete">
+          <h2 id="minuteur-creation-titre">Nouveau minuteur</h2>
+          <button type="button" class="minuteur-creation-fermer" data-fermer="minuteur-creation" aria-label="Fermer">×</button>
+        </header>
+        <label class="minuteur-creation-champ">
+          <span>Pour quoi ?</span>
+          <input type="text" id="minuteur-libelle" maxlength="80" autocomplete="off" placeholder="Ex. Cuire les pâtes">
+        </label>
+        <fieldset class="minuteur-creation-duree">
+          <legend>Durée</legend>
+          <label><span>Heures</span><input type="number" id="minuteur-heures" min="0" max="23" step="1" inputmode="numeric" value="0"></label>
+          <label><span>Minutes</span><input type="number" id="minuteur-minutes" min="0" max="59" step="1" inputmode="numeric" value="10"></label>
+          <label><span>Secondes</span><input type="number" id="minuteur-secondes" min="0" max="59" step="1" inputmode="numeric" value="0"></label>
+        </fieldset>
+        <p class="minuteur-creation-erreur" id="minuteur-creation-erreur" hidden></p>
+        <div class="minuteur-creation-actions">
+          <button type="button" class="lien-discret" data-fermer="minuteur-creation">Annuler</button>
+          <button type="submit" class="minuteur-creation-valider">Démarrer</button>
+        </div>
+      </form>`;
+    document.body.append(overlay);
+    document.body.style.overflow = "hidden";
+
+    const fermer = () => fermerCreationMinuteur();
+    surToucheMinuteur = (evenement) => {
+      if (evenement.key === "Escape") fermer();
+    };
+    document.addEventListener("keydown", surToucheMinuteur);
+    overlay.addEventListener("click", (evenement) => {
+      const cible = evenement.target instanceof Element ? evenement.target : null;
+      if (cible && cible.closest('[data-fermer="minuteur-creation"]')) fermer();
+    });
+    const formulaire = overlay.querySelector("#minuteur-creation-form");
+    const erreur = overlay.querySelector("#minuteur-creation-erreur");
+    formulaire?.addEventListener("submit", (evenement) => {
+      evenement.preventDefault();
+      const heures = Math.max(0, Number.parseInt(overlay.querySelector("#minuteur-heures")?.value || "0", 10) || 0);
+      const minutes = Math.max(0, Number.parseInt(overlay.querySelector("#minuteur-minutes")?.value || "0", 10) || 0);
+      const secondes = Math.max(0, Number.parseInt(overlay.querySelector("#minuteur-secondes")?.value || "0", 10) || 0);
+      const total = heures * 3600 + minutes * 60 + secondes;
+      if (total <= 0) {
+        if (erreur) {
+          erreur.textContent = "Indique une durée supérieure à zéro.";
+          erreur.hidden = false;
+        }
+        return;
+      }
+      const libelle = String(overlay.querySelector("#minuteur-libelle")?.value || "").trim() || "Minuteur personnalisé";
+      preparerAudio();
+      const id = `perso:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+      minuteurs.unshift({
+        id,
+        kind: "personnalise",
+        texte: libelle,
+        recette: "",
+        tache: libelle,
+        duree: total,
+        restant: total,
+        statut: "actif",
+        deadline: Date.now() + total * 1000,
+        cree_le: Date.now(),
+        alerteJouee: false,
+      });
+      sauvegarderMinuteurs();
+      fermer();
+      rendreBanniereMinuteurs({ reinitialiserScroll: true });
+      majIntervalleMinuteurs();
+      majVeilleMinuteurs();
+    });
+    overlay.querySelector("#minuteur-libelle")?.focus();
+  }
+
+  function decorerMinuteurs(zone, recette, recetteId) {
+    if (!zone) return;
+    const titres = Array.from(zone.querySelectorAll("h1,h2,h3,h4,h5,h6"));
+    const titrePreparation = titres.find((titre) => {
+      const texte = normaliserComparaison(titre.textContent)
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+      return texte.startsWith("preparation");
+    });
+    if (!titrePreparation) return;
+    let element = titrePreparation.nextElementSibling;
+    let numero = 0;
+    while (element && !/^H[1-6]$/.test(element.tagName)) {
+      if (element.tagName === "OL" || element.tagName === "UL") {
+        const items = Array.from(element.children).filter((enfant) => enfant.tagName === "LI");
+        for (const li of items) {
+          numero += 1;
+          li.querySelectorAll(".minuteurs-etape").forEach((n) => n.remove());
+          const texte = li.textContent || "";
+          const durees = analyserDureesTexte(texte);
+          if (!durees.length) continue;
+          const conteneur = document.createElement("span");
+          conteneur.className = "minuteurs-etape";
+          durees.forEach((duree, index) => {
+            const id = `etape:${recetteId}:${numero}:${index}`;
+            const tache = extraireTacheEtape(texte, duree.index, numero);
+            const bouton = document.createElement("button");
+            bouton.type = "button";
+            bouton.className = "minuteur-inline";
+            bouton.dataset.minuteurId = id;
+            bouton.dataset.recetteId = recetteId;
+            bouton.dataset.tache = tache;
+            bouton.dataset.secondes = String(duree.secondes);
+            const dureeTexte = formaterDureeMinuteur(duree.secondes);
+            bouton.innerHTML = `${SVG_MINUTEUR}<span>${echapperHtml(dureeTexte)}</span>`;
+            bouton.setAttribute("aria-label", `Démarrer un minuteur de ${dureeTexte} : ${tache}`);
+            bouton.title = `Minuteur ${dureeTexte} — ${tache}`;
+            conteneur.append(bouton);
+          });
+          li.append(conteneur);
+        }
+      }
+      element = element.nextElementSibling;
+    }
+    majBoutonsInlineMinuteurs();
+  }
+
+  function initialiserMinuteurs() {
+    if (minuteursInitialises) return;
+    minuteursInitialises = true;
+    let conteneur = document.getElementById("minuteurs-flottants");
+    if (!conteneur) {
+      conteneur = document.createElement("div");
+      conteneur.id = "minuteurs-flottants";
+      conteneur.className = "minuteurs-flottants";
+      conteneur.setAttribute("role", "region");
+      conteneur.setAttribute("aria-label", "Minuteurs");
+      conteneur.hidden = true;
+      document.body.append(conteneur);
+    }
+    conteneur.addEventListener("click", (evenement) => {
+      const cible = evenement.target instanceof Element ? evenement.target : null;
+      if (!cible) return;
+      if (cible.closest("#minuteur-ajouter, #minuteur-flottant")) {
+        preparerAudio();
+        ouvrirCreationMinuteur();
+        return;
+      }
+      const carte = cible.closest(".minuteur-carte");
+      const bouton = cible.closest("[data-action]");
+      if (!carte || !bouton) return;
+      const id = carte.dataset.id;
+      const action = bouton.dataset.action;
+      if (action === "fermer") fermerMinuteur(id);
+      else if (action === "pause") basculerPauseMinuteur(id);
+      else if (action === "moins" || action === "plus") {
+        const t = minuteurs.find((item) => item.id === id);
+        if (t) ajusterMinuteur(id, action === "plus" ? pasMinuteur(t) : -pasMinuteur(t));
+      }
+    });
+    chargerMinuteursStockes();
+    rendreBanniereMinuteurs();
+    majIntervalleMinuteurs();
+    majVeilleMinuteurs();
+    document.addEventListener("pointerdown", preparerAudio, { passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        rafraichirMinuteurs();
+        majVeilleMinuteurs();
+      }
+    });
   }
 
   function configurerPhotoRecette(overlay, recette, recetteId) {
@@ -1438,6 +2034,7 @@
     });
     document.getElementById("bouton-reglages")?.addEventListener("click", () => ouvrirReglages());
     afficherOnglet();
+    initialiserMinuteurs();
   }
 
   function changerOnglet(onglet) {
@@ -1639,7 +2236,7 @@
     const recette = etat.payload?.recettes?.[recetteId];
     if (!recette) return;
     document.getElementById("recette-overlay")?.remove();
-    libererEcranAllume();
+    relacherVeille("cuisine");
 
     const baseServings = Number(recette.servings);
     const portionsBase = Number.isFinite(baseServings) && baseServings >= 1 ? baseServings : null;
@@ -1717,7 +2314,14 @@
       } else {
         zoneContenu.innerHTML = rendreMarkdown(recette.content, { sauterTitre: true });
       }
+      decorerMinuteurs(zoneContenu, recette, recetteId);
     };
+
+    zoneContenu?.addEventListener("click", (evenement) => {
+      const bouton = evenement.target instanceof Element ? evenement.target.closest(".minuteur-inline") : null;
+      if (!bouton || bouton.disabled) return;
+      demarrerMinuteurEtape(bouton, recette);
+    });
 
     const majBoutonMode = () => {
       if (!boutonMode) return;
@@ -1755,9 +2359,10 @@
       if (modeCuisine && document.visibilityState === "visible" && !sentinelleEcran) {
         activerEcranAllume().then(async (ok) => {
           if (!modeCuisine) {
-            await libererEcranAllume();
+            await relacherVeille("cuisine");
           } else if (!ok) {
             modeCuisine = false;
+            await relacherVeille("cuisine");
             majBoutonMode();
             if (boutonMode) {
               boutonMode.title = "Impossible de maintenir l’écran allumé sur cet appareil.";
@@ -1771,21 +2376,21 @@
     boutonMode?.addEventListener("click", async () => {
       if (modeCuisine) {
         modeCuisine = false;
-        await libererEcranAllume();
+        await relacherVeille("cuisine");
         majBoutonMode();
         if (boutonMode) boutonMode.title = "Garde l’écran allumé pendant la recette";
         return;
       }
       modeCuisine = true;
       majBoutonMode();
-      const ok = await activerEcranAllume();
+      const ok = await demanderVeille("cuisine");
       if (!modeCuisine) {
-        await libererEcranAllume();
+        await relacherVeille("cuisine");
         return;
       }
       if (!ok) {
         modeCuisine = false;
-        await libererEcranAllume();
+        await relacherVeille("cuisine");
         majBoutonMode();
         if (boutonMode) {
           boutonMode.title = !("wakeLock" in navigator)
@@ -1800,7 +2405,7 @@
     let nettoyerPhoto = null;
     const fermer = () => {
       modeCuisine = false;
-      libererEcranAllume();
+      relacherVeille("cuisine");
       if (nettoyerPhoto) nettoyerPhoto();
       document.removeEventListener("keydown", surTouche);
       document.removeEventListener("visibilitychange", surVisibilite);
