@@ -66,6 +66,8 @@
   let departMinuteur = null;
   let fermerRecetteActive = null;
   let modeCuisineGlobal = false;
+  let minuteurToastMode = null;
+  let minuteurToastModeTimer = null;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -83,7 +85,7 @@
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
   const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
   const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.2a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.8 1.2-1.8 2.5"></path><path d="M12 16.7h.01"></path></svg>`;
-  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h14v4.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 5 14.5V10Z"></path><path d="M3 10h18M3 11.5h2M19 11.5h2"></path><path d="M8.5 10V8a3.5 3.5 0 0 1 7 0v2"></path><path d="M10 4.7c0-.8.5-1.3 1.2-1.6M13 4.7c0-.8.5-1.3 1.2-1.6"></path></svg>`;
+  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5h12.5v4.2a4.3 4.3 0 0 1-4.3 4.3H7.8a4.3 4.3 0 0 1-4.3-4.3v-4.2Z"></path><path d="M2.5 10.5h15"></path><path d="M16 12.5h4.5a1.2 1.2 0 0 1 0 2.4H16"></path><path d="M7.7 10.5V8.7a3 3 0 0 1 6 0v1.8"></path><path d="M10.7 5.7V4.2"></path></svg>`;
   const SVG_MINUTEUR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.2 5.8l1.4-1.4"></path></svg>`;
 
   function echapperHtml(valeur) {
@@ -851,7 +853,7 @@
           <details>
             <summary>Mode cuisine</summary>
             <ul>
-              <li>Le bouton casserole du dock en bas de l’écran active le mode cuisine global : l’écran reste allumé sur toutes les pages et les recettes.</li>
+              <li>Le bouton casserole du dock en bas de l’écran active le mode cuisine global : l’écran reste allumé sur toutes les pages et les recettes. Un message de 3 secondes le confirme à l’activation.</li>
               <li>Toucher à nouveau ce bouton pour quitter le mode. Il reste actif en changeant de recette ou d’onglet, et redémarre désactivé au rechargement de l’app.</li>
             </ul>
           </details>
@@ -1292,6 +1294,35 @@
     });
   }
 
+  function masquerToastModeCuisine() {
+    if (minuteurToastModeTimer) {
+      clearTimeout(minuteurToastModeTimer);
+      minuteurToastModeTimer = null;
+    }
+    if (minuteurToastMode) {
+      minuteurToastMode.remove();
+      minuteurToastMode = null;
+    }
+  }
+
+  function afficherToastModeCuisine() {
+    masquerToastModeCuisine();
+    const toast = document.createElement("div");
+    toast.id = "toast-mode-cuisine";
+    toast.className = "toast-mode-cuisine";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    toast.innerHTML = `
+      <span class="toast-mode-icone" aria-hidden="true">${SVG_MODE_CUISINE}</span>
+      <span>Mode cuisine activé : l’écran ne se verrouille pas.</span>`;
+    toast.addEventListener("click", masquerToastModeCuisine);
+    document.body.append(toast);
+    minuteurToastMode = toast;
+    minuteurToastModeTimer = setTimeout(() => {
+      if (minuteurToastMode === toast) masquerToastModeCuisine();
+    }, 3000);
+  }
+
   function htmlBoutonModeCuisine() {
     const actif = modeCuisineGlobal;
     const libelle = actif
@@ -1304,12 +1335,15 @@
     if (modeCuisineGlobal) {
       modeCuisineGlobal = false;
       await relacherVeille("cuisine-globale");
+      masquerToastModeCuisine();
     } else {
       modeCuisineGlobal = true;
       const ok = await demanderVeille("cuisine-globale");
       if (!ok) {
         modeCuisineGlobal = false;
         await relacherVeille("cuisine-globale");
+      } else {
+        afficherToastModeCuisine();
       }
     }
     rendreBanniereMinuteurs();
@@ -1322,6 +1356,7 @@
     const scroll = ancienneListe ? ancienneListe.scrollLeft : 0;
     conteneur.hidden = false;
     document.body.classList.add("minuteurs-visibles");
+    document.body.classList.toggle("minuteurs-barre-visible", minuteurs.length > 0);
     const boutonRetour = fermerRecetteActive
       ? `<button type="button" class="minuteur-action minuteur-retour" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
       : "";
@@ -1337,11 +1372,15 @@
     }
     conteneur.classList.remove("vide");
     conteneur.innerHTML = `
-      <div class="minuteur-barre">
-        ${boutonRetour}
-        <button type="button" class="minuteur-action minuteur-action-plus" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
-        <div class="minuteurs-liste" id="minuteurs-liste">${minuteurs.map(htmlCarteMinuteur).join("")}</div>
-        ${htmlBoutonModeCuisine()}
+      <div class="minuteurs-dock">
+        <div class="minuteurs-dock-haut">
+          ${boutonRetour}
+          ${htmlBoutonModeCuisine()}
+        </div>
+        <div class="minuteur-barre">
+          <button type="button" class="minuteur-action minuteur-action-plus" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
+          <div class="minuteurs-liste" id="minuteurs-liste">${minuteurs.map(htmlCarteMinuteur).join("")}</div>
+        </div>
       </div>`;
     const liste = document.getElementById("minuteurs-liste");
     if (liste) liste.scrollLeft = reinitialiserScroll ? 0 : scroll;

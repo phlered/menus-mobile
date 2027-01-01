@@ -1587,11 +1587,19 @@ button.plat:active {
 
 
 .minuteurs-visibles .app {
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  padding-bottom: 84px;
+}
+
+.minuteurs-barre-visible .app {
+  padding-bottom: 138px;
 }
 
 .minuteurs-visibles .recette-overlay {
-  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  padding-bottom: 96px;
+}
+
+.minuteurs-barre-visible .recette-overlay {
+  padding-bottom: 146px;
 }
 
 .minuteurs-etape {
@@ -1724,12 +1732,28 @@ button.plat:active {
   color: var(--accent-fort);
 }
 
+.minuteurs-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  pointer-events: none;
+}
+
+.minuteurs-dock-haut {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
 .minuteur-barre {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  max-width: 560px;
   padding: 6px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 20px;
@@ -1952,6 +1976,55 @@ button.plat:active {
 
 .minuteur-detail-fermer:active {
   background: rgba(248, 113, 113, 0.18);
+}
+
+.toast-mode-cuisine {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 190, 122, 0.45);
+  border-radius: 14px;
+  background: rgba(20, 13, 36, 0.96);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: left;
+  box-shadow: 0 12px 30px rgba(2, 0, 10, 0.5);
+  backdrop-filter: blur(18px);
+  transform: translateX(-50%);
+  animation: toast-mode-cuisine-entree 0.18s ease-out;
+  cursor: pointer;
+}
+
+.toast-mode-icone {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent-fort);
+}
+
+.toast-mode-icone svg {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes toast-mode-cuisine-entree {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .minuteur-creation-overlay {
