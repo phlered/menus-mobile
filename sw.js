@@ -1,4 +1,4 @@
-const VERSION = "menus-mobile-v11";
+const VERSION = "menus-mobile-v12";
 const RACINE = new URL("./", self.registration.scope).href;
 const ASSETS = [
   "./",

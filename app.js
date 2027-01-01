@@ -64,6 +64,7 @@
   let minuteurDetailId = null;
   let surToucheDetail = null;
   let departMinuteur = null;
+  let fermerRecetteActive = null;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -842,6 +843,7 @@
             <ul>
               <li>L’app s’ouvre sur le menu du jour. Les flèches ou un glissement horizontal changent de jour ; les points en bas permettent de revenir à un jour précis.</li>
               <li>Chaque jour affiche le <strong>midi</strong> et le <strong>soir</strong>. Toucher un plat ouvre la recette.</li>
+              <li>Dans une recette, le bouton ‹ en bas de l’écran ou un glissement depuis le bord gauche permet de revenir au menu sans remonter en haut de la page.</li>
               <li>La recette s’adapte aux convives du repas : les quantités sont recalculées et peuvent être ajustées avec − / + pour la session en cours.</li>
             </ul>
           </details>
@@ -857,7 +859,7 @@
             <ul>
               <li>Des boutons ⏱ apparaissent dans les étapes de <strong>Préparation</strong> lorsqu’une durée de 3 minutes ou plus est détectée. Pour une plage (« 10 à 15 min »), le minuteur démarre sur la durée basse (10 min).</li>
               <li>Toucher un bouton ⏱ démarre le minuteur ; il reste actif si on quitte la recette.</li>
-              <li>Le bandeau flottant en bas présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte compacte affiche uniquement la recette/tâche et le temps restant.</li>
+              <li>Le bandeau collé au bas de l’écran présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte compacte affiche uniquement la recette/tâche et le temps restant.</li>
               <li>Toucher une carte ouvre le minuteur en grand : grands boutons − / +, Pause / Reprendre et Fermer le minuteur. Toucher à côté referme la fenêtre sans arrêter le minuteur ; Fermer le minuteur l’arrête et le retire.</li>
               <li>Quand aucun minuteur n’existe, un bouton rond avec une icône de minuteur permet d’en créer un. Quand des minuteurs existent, le bandeau commence par un bouton + pour ajouter un minuteur personnalisé (libellé/tâche et durée).</li>
               <li>Les minuteurs sont conservés si l’app est rechargée et l’écran reste allumé tant qu’un minuteur tourne. iOS peut suspendre le son d’un minuteur si l’app est verrouillée ou en arrière-plan.</li>
@@ -1298,13 +1300,20 @@
     document.body.classList.add("minuteurs-visibles");
     if (!minuteurs.length) {
       conteneur.classList.add("vide");
-      conteneur.innerHTML = `<button type="button" class="minuteur-flottant" id="minuteur-flottant" aria-label="Ajouter un minuteur" title="Ajouter un minuteur">${SVG_MINUTEUR}</button>`;
+      const boutonRetour = fermerRecetteActive
+        ? `<button type="button" class="minuteur-flottant minuteur-retour-flottant" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
+        : "";
+      conteneur.innerHTML = `<div class="minuteurs-flottants-groupe">${boutonRetour}<button type="button" class="minuteur-flottant" id="minuteur-flottant" aria-label="Ajouter un minuteur" title="Ajouter un minuteur">${SVG_MINUTEUR}</button></div>`;
       majBoutonsInlineMinuteurs();
       return;
     }
     conteneur.classList.remove("vide");
+    const boutonRetour = fermerRecetteActive
+      ? `<button type="button" class="minuteur-ajouter minuteur-retour" id="minuteur-retour" aria-label="Retour au menu" title="Retour au menu">‹</button>`
+      : "";
     conteneur.innerHTML = `
       <div class="minuteur-barre">
+        ${boutonRetour}
         <button type="button" class="minuteur-ajouter" id="minuteur-ajouter" aria-label="Ajouter un minuteur personnalisé" title="Ajouter un minuteur personnalisé">+</button>
         <div class="minuteurs-liste" id="minuteurs-liste">${minuteurs.map(htmlCarteMinuteur).join("")}</div>
       </div>`;
@@ -1604,6 +1613,10 @@
     conteneur.addEventListener("click", (evenement) => {
       const cible = evenement.target instanceof Element ? evenement.target : null;
       if (!cible) return;
+      if (cible.closest("#minuteur-retour")) {
+        if (fermerRecetteActive) fermerRecetteActive();
+        return;
+      }
       if (cible.closest("#minuteur-ajouter, #minuteur-flottant")) {
         preparerAudio();
         ouvrirCreationMinuteur();
@@ -2527,12 +2540,63 @@
       document.removeEventListener("visibilitychange", surVisibilite);
       overlay.remove();
       document.body.style.overflow = "";
+      if (fermerRecetteActive === fermer) {
+        fermerRecetteActive = null;
+        rendreBanniereMinuteurs();
+      }
     };
     const surTouche = (evenement) => {
       if (evenement.key === "Escape") fermer();
     };
+    let toucheBord = null;
+    const surToucheBordDebut = (evenement) => {
+      if (evenement.touches.length !== 1) {
+        toucheBord = null;
+        return;
+      }
+      const cible = evenement.target instanceof Element ? evenement.target : null;
+      if (cible?.closest(".minuteurs-flottants, .minuteur-detail-overlay, .minuteur-creation-overlay")) {
+        toucheBord = null;
+        return;
+      }
+      const touche = evenement.touches[0];
+      if (touche.clientX > 26) {
+        toucheBord = null;
+        return;
+      }
+      toucheBord = { x: touche.clientX, y: touche.clientY, dx: 0, dy: 0, horizontal: false };
+    };
+    const surToucheBordMouvement = (evenement) => {
+      if (!toucheBord || evenement.touches.length !== 1) return;
+      const touche = evenement.touches[0];
+      const dx = touche.clientX - toucheBord.x;
+      const dy = touche.clientY - toucheBord.y;
+      toucheBord.dx = dx;
+      toucheBord.dy = dy;
+      if (!toucheBord.horizontal && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        toucheBord.horizontal = true;
+      }
+      if (Math.abs(dy) > Math.abs(dx) * 1.5 && Math.abs(dy) > 12) {
+        toucheBord = null;
+      }
+    };
+    const surToucheBordFin = () => {
+      if (!toucheBord) return;
+      const geste = toucheBord;
+      toucheBord = null;
+      if (geste.horizontal && geste.dx >= 70 && Math.abs(geste.dy) <= 60) fermer();
+    };
+    const surToucheBordAnnule = () => {
+      toucheBord = null;
+    };
+    overlay.addEventListener("touchstart", surToucheBordDebut, { passive: true });
+    overlay.addEventListener("touchmove", surToucheBordMouvement, { passive: true });
+    overlay.addEventListener("touchend", surToucheBordFin, { passive: true });
+    overlay.addEventListener("touchcancel", surToucheBordAnnule, { passive: true });
     document.addEventListener("keydown", surTouche);
     document.getElementById("recette-retour").addEventListener("click", fermer);
+    fermerRecetteActive = fermer;
+    rendreBanniereMinuteurs();
     overlay.querySelector("#recette-retour")?.focus();
     rendreContenu();
     nettoyerPhoto = configurerPhotoRecette(overlay, recette, recetteId);
