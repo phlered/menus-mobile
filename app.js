@@ -68,8 +68,8 @@
 
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
   const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
-  const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
-  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>`;
+  const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.6 9.2a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.8 1.2-1.8 2.5"></path><path d="M12 16.7h.01"></path></svg>`;
+  const SVG_MODE_CUISINE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"></rect><rect x="8.8" y="5.2" width="6.4" height="12.2" rx="1.1" fill="currentColor" stroke="none" opacity="0.82"></rect><path d="M10.5 19.1h3"></path></svg>`;
 
   function echapperHtml(valeur) {
     return String(valeur ?? "")
@@ -780,9 +780,9 @@
         <header class="reglages-entete">
           <div>
             <p class="reglages-surtitre">menus-mobile</p>
-            <h2 id="reglages-titre">Réglages</h2>
+            <h2 id="reglages-titre">Aide et réglages</h2>
           </div>
-          <button type="button" class="reglages-fermer" id="reglages-fermer" aria-label="Fermer les réglages">×</button>
+          <button type="button" class="reglages-fermer" id="reglages-fermer" aria-label="Fermer l’aide et les réglages">×</button>
         </header>
         <section class="reglages-section" aria-labelledby="reglages-github-titre">
           <h3 id="reglages-github-titre">GitHub — photos</h3>
@@ -798,6 +798,51 @@
             <button type="button" class="lien-discret" id="reglages-tester">Tester</button>
             <button type="button" class="lien-discret" id="reglages-oublier">Oublier</button>
           </div>
+        </section>
+        <section class="reglages-section reglages-guide" aria-labelledby="reglages-guide-titre">
+          <h3 id="reglages-guide-titre">Mode d’emploi</h3>
+          <details open>
+            <summary>Menus et recettes</summary>
+            <ul>
+              <li>L’app s’ouvre sur le menu du jour. Les flèches ou un glissement horizontal changent de jour ; les points en bas permettent de revenir à un jour précis.</li>
+              <li>Chaque jour affiche le <strong>midi</strong> et le <strong>soir</strong>. Toucher un plat ouvre la recette.</li>
+              <li>La recette s’adapte aux convives du repas : les quantités sont recalculées et peuvent être ajustées avec − / + pour la session en cours.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>Mode cuisine</summary>
+            <ul>
+              <li>Le bouton avec l’écran de téléphone allumé, à droite de l’appareil photo, maintient l’écran allumé pendant la consultation de la recette.</li>
+              <li>Toucher à nouveau ce bouton, ou quitter la recette, libère le maintien en éveil.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>Photos des recettes</summary>
+            <ul>
+              <li>Sur une recette d’un menu planifié, l’icône appareil photo prend une photo, l’affiche en aperçu puis le bouton <strong>Insérer dans les recettes</strong> l’envoie vers le dépôt privé GitHub.</li>
+              <li>Une seule photo est mémorisée par recette ; reprendre une photo remplace la précédente.</li>
+              <li>Le point orange sur l’appareil photo indique une photo prise non envoyée, en file d’attente ou envoyée en attente de publication. La coche verte indique une photo déjà présente sur le site recettes.</li>
+              <li>Si une photo est déjà en ligne, une confirmation est demandée avant de la remplacer.</li>
+              <li>La photo est publiée sur le site recettes depuis Menus sur le Mac ; elle n’est pas affichée dans l’app.</li>
+              <li>Hors ligne, la photo reste en attente sur l’iPhone et part automatiquement au retour du réseau.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>Liste de courses</summary>
+            <ul>
+              <li>L’onglet <strong>Courses</strong> affiche la dernière liste publiée depuis le Mac, avec la date de mise à jour.</li>
+              <li>Toucher un article le coche. Les articles cochés sont masqués par défaut ; la case <strong>Afficher les articles cochés</strong> les réaffiche.</li>
+              <li>La barre indique la progression et <strong>Tout décocher</strong> réinitialise les cases de la liste. Les cases restent locales à cet iPhone.</li>
+            </ul>
+          </details>
+          <details>
+            <summary>Hors ligne et confidentialité</summary>
+            <ul>
+              <li>Après une première ouverture en ligne, les menus, recettes et la dernière liste restent consultables hors ligne.</li>
+              <li>Les données publiées sont chiffrées (AES-256-GCM) et déverrouillées par la phrase secrète, mémorisée sur cet appareil.</li>
+              <li>Le jeton GitHub reste local à l’iPhone et peut être oublié à tout moment. Il ne donne accès qu’au dépôt privé des photos.</li>
+            </ul>
+          </details>
         </section>
       </div>`;
     document.body.append(overlay);
@@ -868,6 +913,7 @@
   function configurerPhotoRecette(overlay, recette, recetteId) {
     const section = overlay.querySelector("#photo-recette");
     if (!section) return () => {};
+
     const source = recette.source || String(recetteId).split(":")[0];
     const slug = recette.slug || String(recetteId).split(":")[1];
     const cle = clePhoto(source, slug);
@@ -906,16 +952,14 @@
       if (etatPhoto === "site") {
         majPastille("site");
         majLibelleCamera("Photo déjà sur le site — prendre une nouvelle photo");
-        afficherStatut("Photo déjà sur le site.", "succes");
       } else if (etatPhoto === "envoyee") {
         majPastille("attente");
         majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
-        afficherStatut("Photo envoyée, en attente de publication sur le site.", "attente");
       } else {
         majPastille(null);
         majLibelleCamera("Prendre une photo");
-        afficherStatut("", "info");
       }
+      afficherStatut("", "info");
     };
 
     const oublierApercu = () => {
@@ -966,7 +1010,7 @@
         const blob = await compresserPhoto(fichier);
         afficherApercu(blob);
         majPastille("attente");
-        afficherStatut("Photo prise : à insérer dans les recettes.", "info");
+        afficherStatut("", "info");
         promesseBrouillon = enregistrerPhotoAttente(photoCourante);
         promesseBrouillon.catch(() => {
           /* le brouillon reste en mémoire pour la session */
@@ -995,7 +1039,7 @@
       }
       boutonInserer.disabled = true;
       boutonInserer.textContent = "Envoi…";
-      afficherStatut("Envoi de la photo vers GitHub…", "info");
+      afficherStatut("", "info");
       try {
         await envoyerPhotoGithub(photoCourante);
         if (promesseBrouillon) await promesseBrouillon.catch(() => {});
@@ -1004,7 +1048,7 @@
         oublierApercu();
         majPastille("attente");
         majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
-        afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
+        afficherStatut("", "info");
       } catch (erreur) {
         if (!navigator.onLine || erreur instanceof TypeError) {
           try {
@@ -1016,10 +1060,7 @@
             oublierApercu();
             majPastille("attente");
             majLibelleCamera("Photo en attente d'envoi — reprendre une photo");
-            afficherStatut(
-              "Photo en attente d'envoi : elle partira dès le retour du réseau.",
-              "attente",
-            );
+            afficherStatut("", "info");
             return;
           } catch (stockageErreur) {
             afficherStatut(stockageErreur.message || "Stockage local indisponible.", "erreur");
@@ -1037,7 +1078,7 @@
       oublierApercu();
       majPastille("attente");
       majLibelleCamera("Photo envoyée, en attente de publication — reprendre une photo");
-      afficherStatut("Photo envoyée pour « " + (recette.title || slug) + " ».", "succes");
+      afficherStatut("", "info");
     };
     document.addEventListener("menus-photo-envoyee", surPhotoEnvoyee);
 
@@ -1045,14 +1086,8 @@
       .then((photo) => {
         if (!photo || !photo.blob || photoCourante) return;
         afficherApercu(photo.blob);
-        const enAttente = photo.statut === "attente";
         majPastille("attente");
-        afficherStatut(
-          enAttente
-            ? "Photo en attente d'envoi : elle partira dès le retour du réseau."
-            : "Photo prise : à insérer dans les recettes.",
-          enAttente ? "attente" : "info",
-        );
+        afficherStatut("", "info");
       })
       .catch(() => {});
 
@@ -1383,7 +1418,7 @@
       <nav class="onglets" aria-label="Navigation principale">
         <button type="button" class="onglet" data-onglet="menus">Menus</button>
         <button type="button" class="onglet" data-onglet="courses">Courses</button>
-        <button type="button" class="onglet-reglages" id="bouton-reglages" aria-label="Réglages" title="Réglages">${SVG_REGLAGES}</button>
+        <button type="button" class="onglet-reglages" id="bouton-reglages" aria-label="Aide et réglages" title="Aide et réglages">${SVG_REGLAGES}</button>
       </nav>
       <div id="vue" class="vue"></div>`;
 
@@ -1629,9 +1664,8 @@
         <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
           <div class="photo-recette-ligne">
             <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}<span class="photo-pastille" id="photo-pastille" hidden aria-hidden="true"></span></button>
-            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false"><span class="btn-mode-cuisine-icone">${SVG_MODE_CUISINE}</span><span class="btn-mode-cuisine-texte">Mode cuisine</span></button>
+            <button type="button" class="btn-mode-cuisine" id="recette-mode-cuisine" aria-pressed="false" title="Garde l’écran allumé pendant la recette"><span class="btn-mode-cuisine-icone">${SVG_MODE_CUISINE}</span><span class="btn-mode-cuisine-texte">Mode cuisine</span></button>
           </div>
-          <p class="cuisine-ecran" id="cuisine-ecran" hidden></p>
           <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
             <img id="photo-image" alt="Aperçu de la photo">
@@ -1661,7 +1695,6 @@
 
     const zoneContenu = document.getElementById("recette-contenu");
     const boutonMode = document.getElementById("recette-mode-cuisine");
-    const texteEcran = document.getElementById("cuisine-ecran");
 
     const rendreContenu = () => {
       if (!zoneContenu) return;
@@ -1683,23 +1716,6 @@
       if (libelle) libelle.textContent = texte;
       else boutonMode.textContent = texte;
       boutonMode.classList.toggle("actif", modeCuisine);
-    };
-
-    const majTexteEcran = (actif, ok = false) => {
-      if (!texteEcran) return;
-      if (!actif) {
-        texteEcran.textContent = "";
-        texteEcran.hidden = true;
-        return;
-      }
-      texteEcran.hidden = false;
-      if (!("wakeLock" in navigator)) {
-        texteEcran.textContent = "Le maintien de l’écran allumé n’est pas disponible sur cet appareil.";
-      } else if (ok) {
-        texteEcran.textContent = "Écran maintenu allumé.";
-      } else {
-        texteEcran.textContent = "Impossible de maintenir l’écran allumé (mode économie d’énergie ?).";
-      }
     };
 
     const appliquerPortions = (valeur) => {
@@ -1726,9 +1742,16 @@
 
     const surVisibilite = () => {
       if (modeCuisine && document.visibilityState === "visible" && !sentinelleEcran) {
-        activerEcranAllume().then((ok) => {
-          if (modeCuisine) majTexteEcran(true, ok);
-          else libererEcranAllume();
+        activerEcranAllume().then(async (ok) => {
+          if (!modeCuisine) {
+            await libererEcranAllume();
+          } else if (!ok) {
+            modeCuisine = false;
+            majBoutonMode();
+            if (boutonMode) {
+              boutonMode.title = "Impossible de maintenir l’écran allumé sur cet appareil.";
+            }
+          }
         });
       }
     };
@@ -1739,18 +1762,28 @@
         modeCuisine = false;
         await libererEcranAllume();
         majBoutonMode();
-        majTexteEcran(false);
+        if (boutonMode) boutonMode.title = "Garde l’écran allumé pendant la recette";
         return;
       }
       modeCuisine = true;
       majBoutonMode();
-      if (texteEcran) {
-        texteEcran.hidden = false;
-        texteEcran.textContent = "Activation du maintien de l’écran allumé…";
-      }
       const ok = await activerEcranAllume();
-      if (modeCuisine) majTexteEcran(true, ok);
-      else await libererEcranAllume();
+      if (!modeCuisine) {
+        await libererEcranAllume();
+        return;
+      }
+      if (!ok) {
+        modeCuisine = false;
+        await libererEcranAllume();
+        majBoutonMode();
+        if (boutonMode) {
+          boutonMode.title = !("wakeLock" in navigator)
+            ? "Maintien de l’écran allumé indisponible sur cet appareil"
+            : "Impossible de maintenir l’écran allumé (mode économie d’énergie ?)";
+        }
+        return;
+      }
+      if (boutonMode) boutonMode.title = "Écran maintenu allumé — touchez pour quitter";
     });
 
     let nettoyerPhoto = null;

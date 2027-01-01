@@ -946,6 +946,65 @@ button.plat:active {
   filter: brightness(0.95);
 }
 
+.reglages-guide {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.reglages-guide details {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(10, 6, 20, 0.26);
+}
+
+.reglages-guide summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  color: var(--text-doux);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.reglages-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.reglages-guide summary::after {
+  content: "+";
+  flex: none;
+  color: var(--accent-fort);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.reglages-guide details[open] summary::after {
+  content: "−";
+}
+
+.reglages-guide details ul {
+  margin: 0;
+  padding: 0 14px 12px 30px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.reglages-guide details li {
+  margin: 5px 0;
+}
+
+.reglages-guide details strong {
+  color: var(--text-doux);
+}
+
 .cuisine-controles {
   display: flex;
   flex-direction: column;
@@ -1014,17 +1073,6 @@ button.plat:active {
 #portions-valeur::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
-}
-
-.cuisine-ecran {
-  margin: 10px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.cuisine-ecran[hidden] {
-  display: none;
 }
 
 .btn-mode-cuisine {
