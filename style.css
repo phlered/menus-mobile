@@ -682,9 +682,31 @@ button.plat:active {
 .photo-recette-ligne {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.photo-bouton {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(255, 190, 122, 0.55);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffbe7a, var(--accent));
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+
+.photo-bouton svg {
+  width: 24px;
+  height: 24px;
+}
+
+.photo-bouton:active {
+  filter: brightness(0.94);
 }
 
 .photo-apercu {
@@ -694,8 +716,7 @@ button.plat:active {
   margin-top: 10px;
 }
 
-.photo-apercu[hidden],
-.photo-config[hidden] {
+.photo-apercu[hidden] {
   display: none;
 }
 
@@ -732,61 +753,163 @@ button.plat:active {
   color: var(--accent-fort);
 }
 
-.photo-config {
+.reglages-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
   display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(18px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
+  background: rgba(5, 2, 13, 0.78);
+  backdrop-filter: blur(9px);
 }
 
-.photo-config-note {
+.reglages-panneau {
+  width: 100%;
+  max-width: 480px;
+  padding: 18px 17px 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background:
+    radial-gradient(420px 240px at 95% -10%, rgba(242, 157, 75, 0.18), transparent 65%),
+    linear-gradient(160deg, rgba(53, 36, 89, 0.97), rgba(23, 15, 41, 0.98));
+  box-shadow: 0 24px 60px rgba(2, 0, 10, 0.5);
+}
+
+.reglages-entete {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.reglages-surtitre {
+  margin: 0 0 3px;
+  color: var(--accent-fort);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.reglages-entete h2 {
   margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 22px;
+  letter-spacing: -0.02em;
 }
 
-.photo-config-champ {
+.reglages-fermer {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(34, 23, 58, 0.55);
+  color: var(--text-doux);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reglages-section h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.reglages-note {
+  margin: 0 0 13px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.reglages-champ {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   color: var(--text-doux);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
-.photo-config-champ input {
+.reglages-champ input {
   width: 100%;
-  min-height: 42px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 9px 11px;
   border: 1px solid var(--border-strong);
-  border-radius: 11px;
+  border-radius: 12px;
   background: rgba(10, 6, 20, 0.45);
   color: var(--text);
   font-size: 14px;
 }
 
-.photo-config-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.reglages-champ input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(242, 157, 75, 0.14);
 }
 
-.photo-config-message {
-  margin: 0;
+.reglages-message {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.42;
+}
+
+.reglages-message[hidden] {
+  display: none;
+}
+
+.reglages-message[data-type="succes"] {
+  color: #a7f3c4;
+}
+
+.reglages-message[data-type="erreur"] {
+  color: #fca5a5;
+}
+
+.reglages-etat {
+  margin: 10px 0 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.4;
 }
 
-.photo-config-message[data-type="succes"] {
-  color: #a7f3c4;
+.reglages-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
 }
 
-.photo-config-message[data-type="erreur"] {
-  color: #fca5a5;
+.reglages-actions .lien-discret {
+  justify-content: center;
+  min-height: 42px;
+}
+
+.reglages-primaire {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 190, 122, 0.55);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffbe7a, var(--accent));
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.reglages-primaire:active {
+  filter: brightness(0.95);
 }
 
 .cuisine-controles {
@@ -965,7 +1088,7 @@ button.plat:active {
   top: calc(8px + env(safe-area-inset-top));
   z-index: 20;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 52px;
   gap: 6px;
   margin: 0 0 14px;
   padding: 6px;
@@ -991,6 +1114,28 @@ button.plat:active {
 .onglet.actif {
   background: linear-gradient(180deg, #ffbe7a, var(--accent));
   color: var(--accent-ink);
+}
+
+.onglet-reglages {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(196, 174, 255, 0.08);
+  color: var(--text-doux);
+  cursor: pointer;
+}
+
+.onglet-reglages svg {
+  width: 21px;
+  height: 21px;
+}
+
+.onglet-reglages:active {
+  background: rgba(196, 174, 255, 0.18);
 }
 
 .courses {

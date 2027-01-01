@@ -66,6 +66,8 @@
   };
 
   const SVG_MARQUE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"></rect><path d="M3 9h18M8 2v4M16 2v4M9 13h6M9 17h4"></path></svg>`;
+  const SVG_APPAREIL_PHOTO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"></path><circle cx="12" cy="13" r="3.5"></circle><path d="M8.2 9.4h.01"></path></svg>`;
+  const SVG_REGLAGES = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
 
   function echapperHtml(valeur) {
     return String(valeur ?? "")
@@ -702,6 +704,115 @@
     }
   }
 
+  function fermerReglages() {
+    const overlay = document.getElementById("reglages-overlay");
+    if (!overlay) return;
+    overlay.remove();
+    if (surToucheReglages) document.removeEventListener("keydown", surToucheReglages);
+    surToucheReglages = null;
+    document.body.style.overflow = document.getElementById("recette-overlay") ? "hidden" : "";
+  }
+
+  let surToucheReglages = null;
+
+  function ouvrirReglages(messageInitial = "") {
+    if (document.getElementById("reglages-overlay")) fermerReglages();
+    const overlay = document.createElement("div");
+    overlay.id = "reglages-overlay";
+    overlay.className = "reglages-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "reglages-titre");
+    overlay.innerHTML = `
+      <div class="reglages-panneau" role="document">
+        <header class="reglages-entete">
+          <div>
+            <p class="reglages-surtitre">menus-mobile</p>
+            <h2 id="reglages-titre">Réglages</h2>
+          </div>
+          <button type="button" class="reglages-fermer" id="reglages-fermer" aria-label="Fermer les réglages">×</button>
+        </header>
+        <section class="reglages-section" aria-labelledby="reglages-github-titre">
+          <h3 id="reglages-github-titre">GitHub — photos</h3>
+          <p class="reglages-note">Jeton GitHub fine-grained limité au dépôt <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong> avec le droit <strong>Contents: Read and write</strong>. Il reste stocké sur cet iPhone et n'est jamais publié.</p>
+          <label class="reglages-champ">
+            <span>Jeton GitHub</span>
+            <input type="password" id="reglages-token" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+          </label>
+          <p class="reglages-message" id="reglages-message" hidden></p>
+          <p class="reglages-etat" id="reglages-etat"></p>
+          <div class="reglages-actions">
+            <button type="button" class="reglages-primaire" id="reglages-enregistrer">Enregistrer</button>
+            <button type="button" class="lien-discret" id="reglages-tester">Tester</button>
+            <button type="button" class="lien-discret" id="reglages-oublier">Oublier</button>
+          </div>
+        </section>
+      </div>`;
+    document.body.append(overlay);
+    document.body.style.overflow = "hidden";
+
+    const champToken = overlay.querySelector("#reglages-token");
+    const message = overlay.querySelector("#reglages-message");
+    const etatToken = overlay.querySelector("#reglages-etat");
+    if (champToken) champToken.value = lireTokenGithub();
+
+    const afficherMessage = (texte, type = "info") => {
+      if (!message) return;
+      message.textContent = texte || "";
+      message.dataset.type = type;
+      message.hidden = !texte;
+    };
+    const majEtatToken = () => {
+      if (!etatToken) return;
+      etatToken.textContent = lireTokenGithub()
+        ? "Un jeton GitHub est enregistré sur cet appareil."
+        : "Aucun jeton GitHub configuré.";
+    };
+    majEtatToken();
+    if (messageInitial) afficherMessage(messageInitial, "info");
+
+    overlay.querySelector("#reglages-fermer")?.addEventListener("click", fermerReglages);
+    overlay.addEventListener("click", (evenement) => {
+      if (evenement.target === overlay) fermerReglages();
+    });
+
+    overlay.querySelector("#reglages-enregistrer")?.addEventListener("click", () => {
+      const valeur = String(champToken?.value || "").trim();
+      if (!valeur) {
+        afficherMessage("Saisis un jeton GitHub.", "erreur");
+        return;
+      }
+      enregistrerTokenGithub(valeur);
+      majEtatToken();
+      afficherMessage("Jeton enregistré sur cet appareil.", "succes");
+      viderPhotosAttente();
+    });
+
+    overlay.querySelector("#reglages-tester")?.addEventListener("click", async () => {
+      const valeur = String(champToken?.value || "").trim() || lireTokenGithub();
+      afficherMessage("Test de la connexion GitHub…", "info");
+      try {
+        await testerTokenGithub(valeur);
+        afficherMessage("Connexion GitHub OK.", "succes");
+      } catch (erreur) {
+        afficherMessage(erreur.message || "Connexion GitHub impossible.", "erreur");
+      }
+    });
+
+    overlay.querySelector("#reglages-oublier")?.addEventListener("click", () => {
+      enregistrerTokenGithub("");
+      if (champToken) champToken.value = "";
+      majEtatToken();
+      afficherMessage("Jeton oublié sur cet appareil.", "info");
+    });
+
+    surToucheReglages = (evenement) => {
+      if (evenement.key === "Escape") fermerReglages();
+    };
+    document.addEventListener("keydown", surToucheReglages);
+    overlay.querySelector("#reglages-fermer")?.focus();
+  }
+
   function configurerPhotoRecette(overlay, recette, recetteId) {
     const section = overlay.querySelector("#photo-recette");
     if (!section) return;
@@ -709,15 +820,11 @@
     const slug = recette.slug || String(recetteId).split(":")[1];
     const cle = clePhoto(source, slug);
     const boutonPrendre = section.querySelector("#photo-prendre");
-    const boutonConfigurer = section.querySelector("#photo-configurer");
     const champFichier = section.querySelector("#photo-fichier");
     const apercu = section.querySelector("#photo-apercu");
     const imageApercu = section.querySelector("#photo-image");
     const boutonInserer = section.querySelector("#photo-inserer");
     const statut = section.querySelector("#photo-statut");
-    const panneauConfig = section.querySelector("#photo-config");
-    const champToken = section.querySelector("#photo-token");
-    const configMessage = section.querySelector("#photo-config-message");
     let photoCourante = null;
     let urlApercu = null;
 
@@ -728,19 +835,15 @@
       statut.hidden = !texte;
     };
 
-    const afficherConfigMessage = (texte, type = "info") => {
-      if (!configMessage) return;
-      configMessage.textContent = texte || "";
-      configMessage.dataset.type = type;
-      configMessage.hidden = !texte;
-    };
-
     const oublierApercu = () => {
       if (urlApercu) URL.revokeObjectURL(urlApercu);
       urlApercu = null;
       photoCourante = null;
       if (apercu) apercu.hidden = true;
-      if (boutonPrendre) boutonPrendre.textContent = "Prendre une photo";
+      if (boutonPrendre) {
+        boutonPrendre.setAttribute("aria-label", "Prendre une photo");
+        boutonPrendre.title = "Prendre une photo";
+      }
       if (boutonInserer) {
         boutonInserer.disabled = false;
         boutonInserer.textContent = "Insérer dans les recettes";
@@ -753,19 +856,13 @@
       photoCourante = { cle, source, slug, titre: recette.title || slug, blob, cree_le: Date.now() };
       if (imageApercu) imageApercu.src = urlApercu;
       if (apercu) apercu.hidden = false;
-      if (boutonPrendre) boutonPrendre.textContent = "Reprendre la photo";
+      if (boutonPrendre) {
+        boutonPrendre.setAttribute("aria-label", "Reprendre la photo");
+        boutonPrendre.title = "Reprendre la photo";
+      }
       if (boutonInserer) {
         boutonInserer.disabled = false;
         boutonInserer.textContent = "Insérer dans les recettes";
-      }
-    };
-
-    const ouvrirConfiguration = () => {
-      if (!panneauConfig) return;
-      panneauConfig.hidden = false;
-      if (champToken) {
-        champToken.value = lireTokenGithub();
-        champToken.focus();
       }
     };
 
@@ -773,15 +870,6 @@
       if (!champFichier) return;
       champFichier.value = "";
       champFichier.click();
-    });
-
-    boutonConfigurer?.addEventListener("click", () => {
-      if (!panneauConfig) return;
-      panneauConfig.hidden = !panneauConfig.hidden;
-      if (!panneauConfig.hidden && champToken) {
-        champToken.value = lireTokenGithub();
-        champToken.focus();
-      }
     });
 
     champFichier?.addEventListener("change", async () => {
@@ -800,38 +888,11 @@
       }
     });
 
-    section.querySelector("#photo-token-enregistrer")?.addEventListener("click", () => {
-      const valeur = String(champToken?.value || "").trim();
-      if (!valeur) {
-        afficherConfigMessage("Saisis un jeton GitHub.", "erreur");
-        return;
-      }
-      enregistrerTokenGithub(valeur);
-      afficherConfigMessage("Jeton enregistré sur cet appareil.", "succes");
-    });
-
-    section.querySelector("#photo-token-tester")?.addEventListener("click", async () => {
-      const valeur = String(champToken?.value || "").trim();
-      afficherConfigMessage("Test de la connexion GitHub…", "info");
-      try {
-        await testerTokenGithub(valeur);
-        afficherConfigMessage("Connexion GitHub OK.", "succes");
-      } catch (erreur) {
-        afficherConfigMessage(erreur.message || "Connexion GitHub impossible.", "erreur");
-      }
-    });
-
-    section.querySelector("#photo-token-oublier")?.addEventListener("click", () => {
-      enregistrerTokenGithub("");
-      if (champToken) champToken.value = "";
-      afficherConfigMessage("Jeton oublié sur cet appareil.", "info");
-    });
-
     boutonInserer?.addEventListener("click", async () => {
       if (!photoCourante || !boutonInserer) return;
       if (!lireTokenGithub()) {
         afficherStatut("Configure le jeton GitHub avant d'envoyer la photo.", "erreur");
-        ouvrirConfiguration();
+        ouvrirReglages("Configure le jeton GitHub avant d'envoyer la photo.");
         return;
       }
       boutonInserer.disabled = true;
@@ -1202,12 +1263,14 @@
       <nav class="onglets" aria-label="Navigation principale">
         <button type="button" class="onglet" data-onglet="menus">Menus</button>
         <button type="button" class="onglet" data-onglet="courses">Courses</button>
+        <button type="button" class="onglet-reglages" id="bouton-reglages" aria-label="Réglages" title="Réglages">${SVG_REGLAGES}</button>
       </nav>
       <div id="vue" class="vue"></div>`;
 
     app.querySelectorAll(".onglet").forEach((bouton) => {
       bouton.addEventListener("click", () => changerOnglet(bouton.getAttribute("data-onglet")));
     });
+    document.getElementById("bouton-reglages")?.addEventListener("click", () => ouvrirReglages());
     afficherOnglet();
   }
 
@@ -1445,8 +1508,7 @@
         </header>
         <section class="photo-recette" id="photo-recette" aria-label="Photo de la recette">
           <div class="photo-recette-ligne">
-            <button type="button" class="lien-discret" id="photo-prendre">Prendre une photo</button>
-            <button type="button" class="lien-discret" id="photo-configurer">GitHub</button>
+            <button type="button" class="photo-bouton" id="photo-prendre" aria-label="Prendre une photo" title="Prendre une photo">${SVG_APPAREIL_PHOTO}</button>
           </div>
           <input type="file" id="photo-fichier" accept="image/*" capture="environment" hidden>
           <div class="photo-apercu" id="photo-apercu" hidden>
@@ -1454,19 +1516,6 @@
             <button type="button" class="lien-discret" id="photo-inserer">Insérer dans les recettes</button>
           </div>
           <p class="photo-statut" id="photo-statut" hidden></p>
-          <div class="photo-config" id="photo-config" hidden>
-            <p class="photo-config-note">Jeton GitHub fine-grained limité au dépôt <strong>${echapperHtml(configDepotPhotos().proprietaire + "/" + configDepotPhotos().nom)}</strong> avec le droit <strong>Contents: Read and write</strong>. Il reste stocké sur cet iPhone.</p>
-            <label class="photo-config-champ">
-              <span>Jeton GitHub</span>
-              <input type="password" id="photo-token" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
-            </label>
-            <div class="photo-config-actions">
-              <button type="button" class="lien-discret" id="photo-token-enregistrer">Enregistrer</button>
-              <button type="button" class="lien-discret" id="photo-token-tester">Tester</button>
-              <button type="button" class="lien-discret" id="photo-token-oublier">Oublier</button>
-            </div>
-            <p class="photo-config-message" id="photo-config-message" hidden></p>
-          </div>
         </section>
         <section class="cuisine-controles" aria-label="Mode cuisine">
           ${
