@@ -61,6 +61,9 @@
   let minuteursInitialises = false;
   let intervalMinuteurs = null;
   let contexteAudio = null;
+  let minuteurDetailId = null;
+  let surToucheDetail = null;
+  let departMinuteur = null;
   const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
   const NOMS_MOIS = [
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -854,8 +857,8 @@
             <ul>
               <li>Des boutons ⏱ apparaissent dans les étapes de <strong>Préparation</strong> lorsqu’une durée de 3 minutes ou plus est détectée. Pour une plage (« 10 à 15 min »), le minuteur démarre sur la durée basse (10 min).</li>
               <li>Toucher un bouton ⏱ démarre le minuteur ; il reste actif si on quitte la recette.</li>
-              <li>Le bandeau flottant en bas présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte affiche la recette et la tâche concernée.</li>
-              <li>Sur chaque carte : − / + pour ajuster, ⏸ / ▶ pour mettre en pause ou reprendre, × pour fermer le minuteur.</li>
+              <li>Le bandeau flottant en bas présente les minuteurs côte à côte : balayer horizontalement pour les voir tous. Chaque carte compacte affiche uniquement la recette/tâche et le temps restant.</li>
+              <li>Toucher une carte ouvre le minuteur en grand : grands boutons − / +, Pause / Reprendre et Fermer le minuteur. Toucher à côté referme la fenêtre sans arrêter le minuteur ; Fermer le minuteur l’arrête et le retire.</li>
               <li>Quand aucun minuteur n’existe, un bouton rond avec une icône de minuteur permet d’en créer un. Quand des minuteurs existent, le bandeau commence par un bouton + pour ajouter un minuteur personnalisé (libellé/tâche et durée).</li>
               <li>Les minuteurs sont conservés si l’app est rechargée et l’écran reste allumé tant qu’un minuteur tourne. iOS peut suspendre le son d’un minuteur si l’app est verrouillée ou en arrière-plan.</li>
             </ul>
@@ -1156,27 +1159,126 @@
     }
   }
 
+  function texteTempsMinuteur(t) {
+    return t.statut === "termine" ? "Terminé" : formaterCompteRebours(tempsRestantMinuteur(t));
+  }
+
   function htmlCarteMinuteur(t) {
     const label = t.texte || t.tache || "Minuteur";
     const termine = t.statut === "termine";
-    const fermer = `<button type="button" class="minuteur-btn minuteur-fermer" data-action="fermer" aria-label="Fermer le minuteur">×</button>`;
-    let controles;
-    if (termine) {
-      controles = `<span class="minuteur-temps">Terminé</span>${fermer}`;
-    } else {
-      const labelPause = t.statut === "actif" ? "Mettre en pause" : "Reprendre le minuteur";
-      const glyphePause = t.statut === "actif" ? "⏸" : "▶";
-      controles = `
-        <button type="button" class="minuteur-btn" data-action="moins" aria-label="Retirer du temps">−</button>
-        <span class="minuteur-temps">${formaterCompteRebours(tempsRestantMinuteur(t))}</span>
-        <button type="button" class="minuteur-btn" data-action="plus" aria-label="Ajouter du temps">+</button>
-        <button type="button" class="minuteur-btn" data-action="pause" aria-label="${labelPause}">${glyphePause}</button>
-        ${fermer}`;
+    const classes = `minuteur-carte${termine ? " termine" : ""}${t.statut === "pause" ? " pause" : ""}`;
+    return `<button type="button" class="${classes}" data-id="${echapperHtml(t.id)}" aria-label="${echapperHtml(label)} — ${echapperHtml(texteTempsMinuteur(t))}" title="${echapperHtml(label)}">
+      <span class="minuteur-tache">${echapperHtml(label)}</span>
+      <span class="minuteur-temps">${echapperHtml(texteTempsMinuteur(t))}</span>
+    </button>`;
+  }
+
+  function elementCarteMinuteur(id) {
+    return Array.from(document.querySelectorAll(".minuteur-carte")).find(
+      (element) => element.dataset.id === id,
+    ) || null;
+  }
+
+  function majCarteMinuteur(t) {
+    const carte = elementCarteMinuteur(t.id);
+    if (!carte) return;
+    const label = t.texte || t.tache || "Minuteur";
+    const texte = texteTempsMinuteur(t);
+    const temps = carte.querySelector(".minuteur-temps");
+    if (temps) temps.textContent = texte;
+    carte.setAttribute("aria-label", `${label} — ${texte}`);
+  }
+
+  function fermerDetailMinuteur() {
+    const overlay = document.getElementById("minuteur-detail-overlay");
+    if (!overlay) return;
+    overlay.remove();
+    if (surToucheDetail) document.removeEventListener("keydown", surToucheDetail);
+    surToucheDetail = null;
+    minuteurDetailId = null;
+    document.body.style.overflow = document.getElementById("recette-overlay") ? "hidden" : "";
+  }
+
+  function rendreDetailMinuteur() {
+    const overlay = document.getElementById("minuteur-detail-overlay");
+    if (!overlay || !minuteurDetailId) return;
+    const t = minuteurs.find((item) => item.id === minuteurDetailId);
+    if (!t) {
+      fermerDetailMinuteur();
+      return;
     }
-    return `<div class="minuteur-carte${termine ? " termine" : ""}" data-id="${echapperHtml(t.id)}">
-      <div class="minuteur-tache" title="${echapperHtml(label)}">${echapperHtml(label)}</div>
-      <div class="minuteur-controles">${controles}</div>
-    </div>`;
+    const focusAction =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.getAttribute("data-detail-action")
+        : null;
+    const label = t.texte || t.tache || "Minuteur";
+    const termine = t.statut === "termine";
+    const pauseTexte = t.statut === "actif" ? "⏸ Pause" : "▶ Reprendre";
+    const pauseLabel = t.statut === "actif" ? "Mettre en pause" : "Reprendre le minuteur";
+    const controles = termine
+      ? ""
+      : `<div class="minuteur-detail-controles">
+          <button type="button" class="minuteur-grand-btn" data-detail-action="moins" aria-label="Retirer du temps">−</button>
+          <button type="button" class="minuteur-grand-btn minuteur-grand-pause" data-detail-action="pause" aria-label="${pauseLabel}">${pauseTexte}</button>
+          <button type="button" class="minuteur-grand-btn" data-detail-action="plus" aria-label="Ajouter du temps">+</button>
+        </div>`;
+    overlay.innerHTML = `
+      <div class="minuteur-detail-fond" data-fermer-detail="1"></div>
+      <div class="minuteur-detail-panneau" role="document">
+        <p class="minuteur-detail-tache">${echapperHtml(label)}</p>
+        <div class="minuteur-detail-temps" id="minuteur-detail-temps">${echapperHtml(texteTempsMinuteur(t))}</div>
+        ${controles}
+        <button type="button" class="minuteur-detail-fermer" data-detail-action="fermer">×&nbsp; Fermer le minuteur</button>
+      </div>`;
+    if (focusAction) {
+      const cible = overlay.querySelector(`[data-detail-action="${focusAction}"]`);
+      if (cible) cible.focus();
+    }
+  }
+
+  function ouvrirDetailMinuteur(id) {
+    if (!minuteurs.some((item) => item.id === id)) return;
+    if (document.getElementById("minuteur-detail-overlay")) fermerDetailMinuteur();
+    const overlay = document.createElement("div");
+    overlay.id = "minuteur-detail-overlay";
+    overlay.className = "minuteur-detail-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "Minuteur");
+    document.body.append(overlay);
+    minuteurDetailId = id;
+    document.body.style.overflow = "hidden";
+    surToucheDetail = (evenement) => {
+      if (evenement.key === "Escape") fermerDetailMinuteur();
+    };
+    document.addEventListener("keydown", surToucheDetail);
+    overlay.addEventListener("click", (evenement) => {
+      const cible = evenement.target instanceof Element ? evenement.target : null;
+      if (!cible) return;
+      if (cible.closest("[data-fermer-detail]")) {
+        fermerDetailMinuteur();
+        return;
+      }
+      const bouton = cible.closest("[data-detail-action]");
+      if (!bouton || !minuteurDetailId) return;
+      const action = bouton.getAttribute("data-detail-action");
+      if (action === "fermer") {
+        fermerMinuteur(minuteurDetailId);
+        return;
+      }
+      if (action === "pause") {
+        basculerPauseMinuteur(minuteurDetailId);
+        return;
+      }
+      if (action === "moins" || action === "plus") {
+        const t = minuteurs.find((item) => item.id === minuteurDetailId);
+        if (!t) return;
+        ajusterMinuteur(minuteurDetailId, action === "plus" ? pasMinuteur(t) : -pasMinuteur(t));
+        rendreDetailMinuteur();
+      }
+    });
+    rendreDetailMinuteur();
+    overlay.querySelector("[data-detail-action='pause']")?.focus();
   }
 
   function majBoutonsInlineMinuteurs() {
@@ -1249,6 +1351,7 @@
     if (termine) {
       sauvegarderMinuteurs();
       rendreBanniereMinuteurs();
+      if (minuteurDetailId) rendreDetailMinuteur();
       majIntervalleMinuteurs();
       majVeilleMinuteurs();
       jouerAlerteMinuteur();
@@ -1256,8 +1359,11 @@
     }
     for (const t of minuteurs) {
       if (t.statut === "termine") continue;
-      const element = elementTempsMinuteur(t.id);
-      if (element) element.textContent = formaterCompteRebours(tempsRestantMinuteur(t));
+      majCarteMinuteur(t);
+      if (minuteurDetailId === t.id) {
+        const detailTemps = document.getElementById("minuteur-detail-temps");
+        if (detailTemps) detailTemps.textContent = texteTempsMinuteur(t);
+      }
     }
   }
 
@@ -1290,6 +1396,7 @@
 
   function fermerMinuteur(id) {
     minuteurs = minuteurs.filter((t) => t.id !== id);
+    if (minuteurDetailId === id) fermerDetailMinuteur();
     sauvegarderMinuteurs();
     rendreBanniereMinuteurs();
     majIntervalleMinuteurs();
@@ -1310,6 +1417,7 @@
     }
     sauvegarderMinuteurs();
     rendreBanniereMinuteurs();
+    if (minuteurDetailId === id) rendreDetailMinuteur();
     majIntervalleMinuteurs();
     majVeilleMinuteurs();
   }
@@ -1326,8 +1434,11 @@
       t.restant = Math.max(30, (t.restant || 0) + delta);
     }
     sauvegarderMinuteurs();
-    const element = elementTempsMinuteur(id);
-    if (element) element.textContent = formaterCompteRebours(tempsRestantMinuteur(t));
+    majCarteMinuteur(t);
+    if (minuteurDetailId === id) {
+      const detailTemps = document.getElementById("minuteur-detail-temps");
+      if (detailTemps) detailTemps.textContent = texteTempsMinuteur(t);
+    }
   }
 
   function fermerCreationMinuteur() {
@@ -1484,6 +1595,12 @@
       conteneur.hidden = true;
       document.body.append(conteneur);
     }
+    conteneur.addEventListener("pointerdown", (evenement) => {
+      const carte = evenement.target instanceof Element ? evenement.target.closest(".minuteur-carte") : null;
+      departMinuteur = carte
+        ? { x: evenement.clientX, y: evenement.clientY, id: carte.dataset.id }
+        : null;
+    });
     conteneur.addEventListener("click", (evenement) => {
       const cible = evenement.target instanceof Element ? evenement.target : null;
       if (!cible) return;
@@ -1493,16 +1610,15 @@
         return;
       }
       const carte = cible.closest(".minuteur-carte");
-      const bouton = cible.closest("[data-action]");
-      if (!carte || !bouton) return;
-      const id = carte.dataset.id;
-      const action = bouton.dataset.action;
-      if (action === "fermer") fermerMinuteur(id);
-      else if (action === "pause") basculerPauseMinuteur(id);
-      else if (action === "moins" || action === "plus") {
-        const t = minuteurs.find((item) => item.id === id);
-        if (t) ajusterMinuteur(id, action === "plus" ? pasMinuteur(t) : -pasMinuteur(t));
+      if (!carte) return;
+      const depart = departMinuteur;
+      departMinuteur = null;
+      if (depart && depart.id === carte.dataset.id) {
+        if (Math.abs(evenement.clientX - depart.x) > 10 || Math.abs(evenement.clientY - depart.y) > 10) {
+          return;
+        }
       }
+      ouvrirDetailMinuteur(carte.dataset.id);
     });
     chargerMinuteursStockes();
     rendreBanniereMinuteurs();
